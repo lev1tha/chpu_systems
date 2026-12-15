@@ -93,12 +93,14 @@ export function AuthProvider({ children }) {
     logout,
     isAuthenticated: !!user,
     isAdmin: user?.role === "ADMIN",
-    isAccountant: user?.role === "ACCOUNTANT",
+    // «Проверяющий»: смотрит, но не правит. Инвестор — тоже, плюс согласует.
+    isAccountant: user?.role === "ACCOUNTANT" || user?.role === "INVESTOR",
+    isInvestor: user?.role === "INVESTOR",
     isCustomer: user?.role === "CUSTOMER",
     // Кому показывать закупочные цифры — себестоимость и маржу. У складовщика
     // их нет, у бухгалтера они и есть работа. Отдельно от `isAdmin`, потому что
     // «видит деньги» и «может править» — разные вопросы.
-    seesMoney: user?.role === "ADMIN" || user?.role === "ACCOUNTANT",
+    seesMoney: ["ADMIN", "ACCOUNTANT", "INVESTOR"].includes(user?.role),
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -63,7 +63,7 @@ export default function Login() {
   // Уже вошёл — на свою главную. Раньше navigate() вызывался прямо во время
   // отрисовки (React ругался «Cannot update a component while rendering»).
   if (isAuthenticated) {
-    return <Navigate to={isCustomer ? "/me" : isAdmin ? "/admin" : isAccountant ? "/acc" : "/app"} replace />;
+    return <Navigate to={isCustomer ? "/me" : isAdmin ? "/admin" : "/"} replace />;
   }
 
   function fail(errs) {
@@ -85,7 +85,7 @@ export default function Login() {
     setBusy(true);
     try {
       const user = await login(username.trim(), password);
-      navigate(user.role === "ADMIN" ? "/admin" : user.role === "ACCOUNTANT" ? "/acc" : "/app", { replace: true });
+      navigate(user.role === "ADMIN" ? "/admin" : user.role === "INVESTOR" ? "/inv" : user.role === "ACCOUNTANT" ? "/acc" : "/app", { replace: true });
     } catch (err) {
       setError(loginFailure(err, t("login.error")));
     } finally {

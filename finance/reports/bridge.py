@@ -65,6 +65,7 @@ LABELS = {
     "non_cash": "Амортизация (деньги ушли раньше, при покупке)",
     "receivables": "Долг клиентов",
     "client_money": "Сдача и предоплаты клиентов",
+    "unconfirmed": "Проданы по счёту, оплата не подтверждена (ещё не выручка)",
     "inventory": "Запасы на складе",
     "payables": "Долг поставщикам",
     "accrued": "Расходы начислены, но не оплачены",
@@ -121,8 +122,8 @@ def _client_ledger():
     sold = []    # (группа, день признания, итог − возвращено)
     for rid, recognized, total_price, refunded in (
         Receipt.objects.exclude(status=Receipt.Status.CANCELLED)
-        .filter(revenue_recognized_at__isnull=False)
-        .values_list("id", "revenue_recognized_at", "total_price", "refunded_amount")
+        .filter(sold_at__isnull=False)      # долг — с даты продажи, а не выручки (D-236)
+        .values_list("id", "sold_at", "total_price", "refunded_amount")
     ):
         sold.append((group_of[rid], local_day(recognized), total_price - refunded))
     # Строки, вернувшиеся ПОЗЖЕ дня: в этот день они ещё были продажей. Целиком
@@ -130,14 +131,14 @@ def _client_ledger():
     # исключён совсем, а в месяце продажи он был и выручкой, и деньгами —
     # без этих строк сентябрь показывал «не объяснено −3 000», октябрь +3 000.
     returned = [
-        (group_of[it.receipt_id], local_day(it.receipt.revenue_recognized_at),
+        (group_of[it.receipt_id], local_day(it.receipt.sold_at),
          local_day(it.returned_at), it.sold_total)
         for it in TransactionItem.objects.filter(
             is_returned=True, returned_at__isnull=False,
-            receipt__revenue_recognized_at__isnull=False,
+            receipt__sold_at__isnull=False,
         )
         .select_related("receipt").only("quantity", "price_per_item", "returned_at",
-                                        "receipt__revenue_recognized_at", "receipt_id")
+                                        "receipt__sold_at", "receipt_id")
     ]
     # Оплаты входящего долга (волна 2) — не долг и не деньги клиентов системы:
     # они идут строкой «Входящие остатки» (`opening_flows`), здесь их нет.
@@ -175,6 +176,40 @@ def _client_ledger():
             cash.append(("deleted", back_on, amount))
 
     return sold, returned, cash
+
+
+def unconfirmed_lines() -> list:
+    """Строки продаж по счёту: (строка, день продажи, день признания или None,
+    день возврата или None). Товар отдан и долг есть, выручки ещё нет (D-236)."""
+    def load():
+        return [
+            (it, local_day(it.receipt.sold_at),
+             local_day(it.receipt.revenue_recognized_at) if it.receipt.revenue_recognized_at else None,
+             local_day(it.returned_at) if it.returned_at else None)
+            for it in TransactionItem.objects.filter(
+                receipt__payment_method=Receipt.PaymentMethod.INVOICE, receipt__sold_at__isnull=False,
+            ).select_related("receipt__client")
+        ]
+
+    return once("unconfirmed_lines", load)
+
+
+def unconfirmed_on(day) -> list:
+    """Из них на конец дня `day`: проданы, не признаны и не возвращены."""
+    out = []
+    for it, sold, recognized, returned in unconfirmed_lines():
+        if sold > day or (recognized and recognized <= day):
+            continue
+        if it.is_returned and (returned is None or returned <= day):
+            continue
+        out.append(it)
+    return out
+
+
+def unconfirmed_totals(day) -> tuple:
+    """(сумма продаж, себестоимость отданного товара)."""
+    rows = unconfirmed_on(day)
+    return total(it.sold_total for it in rows), total(it.cost_total or ZERO for it in rows)
 
 
 # --- Долг поставщикам: сальдо на дату (D-195) -----------------------------------------
@@ -335,6 +370,7 @@ def bridge(d_from=None, d_to=None) -> dict:
         ("non_cash", p["depreciation"] + p["disposal"]),
         ("receivables", -(ar1 - ar0)),
         ("client_money", held1 - held0),
+        ("unconfirmed", unconfirmed_totals(d_to)[0] - unconfirmed_totals(start)[0]),
         ("inventory", -(purchases - p["cogs_total"])),
         ("payables", purchases - supplier_paid + fx_settled),
         # Списание безнадёжного долга — расход, у которого денег не было и не

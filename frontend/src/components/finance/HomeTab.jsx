@@ -4,10 +4,12 @@ import { formatDate, formatMoney } from "../../utils/format.js";
 import DailyProfitChart from "../DailyProfitChart.jsx";
 import Hint from "../Hint.jsx";
 import Bills from "./Bills.jsx";
+import Receivables from "./Receivables.jsx";
+import ProfitSplit from "./ProfitSplit.jsx";
 import { Amount, num, rowLabel, signed, som } from "./common.jsx";
 
 // «Главное»: пять цифр, куда ушли деньги и сколько их стало.
-export default function HomeTab({ data, period, code, revision, readOnly, onDrill, onReport, onChanged, onOpenSupply }) {
+export default function HomeTab({ data, period, code, revision, readOnly, onDrill, onReport, onChanged, onOpenSupply, onOpenPerson, onOpenReceipt }) {
   const { t } = useTranslation();
   const tile = (label, value, sub, report, line, tone, hint) => (
     <div className="fin-tile-wrap">
@@ -41,9 +43,11 @@ export default function HomeTab({ data, period, code, revision, readOnly, onDril
         </button>
       )}
 
+      <Receivables revision={revision} readOnly={readOnly} onChanged={onChanged} onOpenReceipt={onOpenReceipt} />
+
       <Bills period={period} revision={revision} readOnly={readOnly} onChanged={onChanged} onOpenSupply={onOpenSupply} />
 
-      {month && <DailyProfitChart year={Number(year)} month={month} reloadKey={revision} />}
+      <ProfitSplit period={period} revision={revision} onOpen={onOpenPerson} />
 
       <div className="fin-two">
         <section className="card">
@@ -80,6 +84,14 @@ export default function HomeTab({ data, period, code, revision, readOnly, onDril
           </div>
         </section>
       </div>
+
+      {/* График — для разбора месяца, а не для каждого дня: по нажатию. */}
+      {month && (
+        <details className="rc-more">
+          <summary>{t("finance.dailyTitle")}</summary>
+          <DailyProfitChart year={Number(year)} month={month} reloadKey={revision} />
+        </details>
+      )}
     </div>
   );
 }

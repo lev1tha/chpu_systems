@@ -12,6 +12,7 @@ import { num, signed, som } from "./common.jsx";
 
 // Готовые варианты расчёта из согласованного документа: кнопка заполняет поля.
 const PRESETS = {
+  NET: { profit_base: "NET" },
   SHARE: {},
   CAPITAL_FIRST: { return_order: "CAPITAL_FIRST" },
   LOAN: { profit_percent: "0", guarantee_percent: "3" },
@@ -19,16 +20,16 @@ const PRESETS = {
   HALF: { profit_percent: "50" },
   COMMISSION: { commission_percent: "20" },
 };
-const CLEAN = { return_order: "PRO_RATA", profit_percent: "", guarantee_percent: "0", commission_percent: "0" };
+const CLEAN = { profit_base: "SALE", return_order: "PRO_RATA", profit_percent: "", guarantee_percent: "0", commission_percent: "0" };
 
 export function InvestorForm({ person, onClose, onSaved }) {
   const { t } = useTranslation();
   const { toast } = useUI();
   const [f, setF] = useState({
-    name: person?.name || "", phone: person?.phone || "", note: person?.note || "", payout: person?.payout || "SALE",
-    ...CLEAN,
+    user: person?.user || "", name: person?.name || "", phone: person?.phone || "", note: person?.note || "", payout: person?.payout || "MONTH",
+    ...CLEAN, ...PRESETS.NET,
     ...(person ? {
-      return_order: person.return_order, profit_percent: person.profit_percent ?? "",
+      profit_base: person.profit_base, return_order: person.return_order, profit_percent: person.profit_percent ?? "",
       guarantee_percent: person.guarantee_percent, commission_percent: person.commission_percent,
     } : {}),
   });
@@ -36,8 +37,12 @@ export function InvestorForm({ person, onClose, onSaved }) {
   // Новому хватает имени; у заведённого условия открыты сразу — за ними и пришли.
   const [more, setMore] = useState(!!person);
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
+  const [logins, setLogins] = useState([]);
+  useEffect(() => {
+    api.get("/staff/users/", { params: { role: "INVESTOR" } }).then((r) => setLogins((r.data.results || r.data).filter((u) => u.is_active))).catch(() => {});
+  }, []);
   const same = (p) => Object.entries({ ...CLEAN, ...p }).every(([k, v]) =>
-    k === "return_order" ? f[k] === v : (v === "") === (f[k] === "") && Number(f[k]) === Number(v));
+    k === "return_order" || k === "profit_base" ? f[k] === v : (v === "") === (f[k] === "") && Number(f[k]) === Number(v));
 
   async function save() {
     if (!f.name.trim()) {
@@ -45,7 +50,7 @@ export function InvestorForm({ person, onClose, onSaved }) {
       return focusFirstInvalid();
     }
     const body = {
-      ...f, profit_percent: f.profit_percent === "" ? null : f.profit_percent,
+      ...f, user: f.user || null, profit_percent: f.profit_percent === "" ? null : f.profit_percent,
       guarantee_percent: f.guarantee_percent || 0, commission_percent: f.commission_percent || 0,
     };
     try {
@@ -73,31 +78,44 @@ export function InvestorForm({ person, onClose, onSaved }) {
       )}
       {more && (
         <>
+          {logins.length > 0 && (
+            <Field label={t("investors.login")} hint={t("investors.loginHint")}>
+              <select value={f.user} onChange={(e) => set({ user: e.target.value ? Number(e.target.value) : "" })}>
+                <option value="">—</option>
+                {logins.map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
+              </select>
+            </Field>
+          )}
           <Field label={t("investors.phone")}><input value={f.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
       <h3 style={{ margin: "10px 0 4px" }}>{t("investors.rule")}</h3>
       <p className="muted" style={{ fontSize: 13, margin: "0 0 8px" }}>{t("investors.ruleHint")}</p>
-      <div className="op-types" role="group" aria-label={t("investors.rule")}>
+      <div className="op-pills" role="group" aria-label={t("investors.rule")}>
         {Object.entries(PRESETS).map(([k, p]) => (
-          <button key={k} type="button" aria-pressed={same(p)} className={same(p) ? "on" : ""} onClick={() => set({ ...CLEAN, ...p })}>
+          <button key={k} type="button" aria-pressed={same(p)} className={same(p) ? "on" : ""} onClick={() => set({ ...CLEAN, ...p, payout: k === "NET" ? "MONTH" : f.payout })}>
             {t(`investors.preset.${k}`)}
           </button>
         ))}
       </div>
       <div className="op-grid" style={{ marginTop: 12 }}>
-        <Field label={t("investors.order")}>
+        {f.profit_base === "NET" && <p className="fin-info full" style={{ marginTop: 0 }}>{t("investors.netRule")}</p>}
+        {f.profit_base !== "NET" && <Field label={t("investors.order")}>
           <select value={f.return_order} onChange={(e) => set({ return_order: e.target.value })}>
             <option value="PRO_RATA">{t("investors.orderProRata")}</option>
             <option value="CAPITAL_FIRST">{t("investors.orderCapital")}</option>
           </select>
-        </Field>
-        <Field label={t("investors.payout")}>
+        </Field>}
+        {f.profit_base !== "NET" && <Field label={t("investors.payout")}>
           <select value={f.payout} onChange={(e) => set({ payout: e.target.value })}>
             {["SALE", "MONTH", "END"].map((k) => <option key={k} value={k}>{t(`investors.payout_${k}`)}</option>)}
           </select>
-        </Field>
-        <Field label={t("investors.profitPercent")}>{percent("profit_percent")}</Field>
-        <Field label={t("investors.guaranteePercent")}>{percent("guarantee_percent")}</Field>
-        <Field label={t("investors.commissionPercent")}>{percent("commission_percent")}</Field>
+        </Field>}
+        {f.profit_base !== "NET" && (
+          <>
+            <Field label={t("investors.profitPercent")}>{percent("profit_percent")}</Field>
+            <Field label={t("investors.guaranteePercent")}>{percent("guarantee_percent")}</Field>
+            <Field label={t("investors.commissionPercent")}>{percent("commission_percent")}</Field>
+          </>
+        )}
         <Field label={t("cash.note")}><input value={f.note} onChange={(e) => set({ note: e.target.value })} /></Field>
       </div>
         </>

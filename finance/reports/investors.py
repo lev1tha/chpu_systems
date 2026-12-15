@@ -11,6 +11,15 @@
 (`Participant` — правило; «сначала вернуть вложенное» — отдельный порядок).
 Всё, что не полагается инвесторам, — собственника.
 
+ПО УМОЛЧАНИЮ (D-231) делится ЧИСТАЯ прибыль месяца — после себестоимости,
+расходов цеха и налога, и доля считается сама:
+
+    доля участника = его деньги в проданном ÷ все деньги в проданном (за месяц)
+    участнику      = его деньги в проданном + доля × чистая прибыль месяца
+
+Вложили поровну — выйдет 50/50. Убыточный месяц прибыли не даёт, но и с
+вложенного не вычитается. Формула выше — для правила «прибыль с продажи».
+
 Расчёт живой, ничего не хранится: выручка — сумма строк чека, себестоимость —
 партии вместе с карго. Поправили приход, вернули товар, пришло карго — цифры
 сдвинулись сами, а уже выплаченное учтётся в следующей выплате.
@@ -28,7 +37,7 @@ from decimal import Decimal
 from django.utils import timezone
 
 from ..models import CashEntry, Participant
-from ..periods import local_day, month_start
+from ..periods import local_day, month_end, month_start
 from .money import ZERO, pct, q2
 from .scope import once, report_scope
 
@@ -166,6 +175,31 @@ def _guarantee(rule, capital, since, upto, returned_by) -> Decimal:
     return total
 
 
+def _month_rates(pieces, upto) -> dict:
+    """{месяц: чистая прибыль на один сом, вложенный в проданное}.
+
+    Знаменатель — себестоимость проданного из ОПиУ: в ней и партии, целиком
+    купленные собственником. Возврат прошлой продажи уменьшает и её, и прибыль."""
+    from .pnl import pnl
+
+    ours = defaultdict(lambda: ZERO)
+    for day, sign, _roll, _area, _revenue, cost, _receipt in pieces:
+        if day <= upto:
+            ours[month_start(day)] += sign * cost
+    out = {}
+    for month, mine in ours.items():
+        # Месяц — целиком, как в ОПиУ и на «Главном»: аренда и амортизация не по
+        # сегодняшний день, иначе рядом стояли бы две разные «чистые прибыли».
+        p = once(("investor_pnl", month), lambda month=month: pnl(month, month_end(month)))
+        base = p["cogs_total"]
+        # Поздние поправки себестоимости (карго) стоят в ОПиУ другим днём: долю
+        # больше целого это дать не должно.
+        if mine and (not base or not 0 <= mine / base <= 1):
+            base = mine
+        out[month] = max(p["net_profit"] / base, ZERO) if base else ZERO
+    return out
+
+
 @report_scope
 def settlements(upto=None) -> list[dict]:
     """По каждой накладной с долями — расчёт с каждым участником на день."""
@@ -175,6 +209,10 @@ def settlements(upto=None) -> list[dict]:
 
 def _settlements(upto) -> list[dict]:
     supplies, lots, pieces = once("investor_pieces", _load)
+    net = Participant.ProfitBase.NET
+    any_net = any(
+        not s.participant.is_owner and s.participant.profit_base == net for sup in supplies for s in sup.stakes.all())
+    rates = _month_rates(pieces, upto) if any_net else {}
     by_supply = defaultdict(list)
     for piece in pieces:
         if piece[0] <= upto:
@@ -198,8 +236,21 @@ def _settlements(upto) -> list[dict]:
         revenue = sum((sign * r for _d, sign, _l, _a, r, _c, _x in parts), ZERO)
         cost = sum((sign * c for _d, sign, _l, _a, _r, c, _x in parts), ZERO)
         rows, taken = [], ZERO
+        net_supply = any(not p.is_owner and p.profit_base == net for p in members.values())
+
+        def net_part(pid, mine=mine, parts=parts):
+            """(его деньги в проданном, его часть чистой прибыли)."""
+            own = [(d, sign * c * mine[l][3].get(pid, ZERO)) for d, sign, l, _a, _r, c, _x in parts]
+            return q2(sum((c for _d, c in own), ZERO)), q2(sum((c * rates[month_start(d)] for d, c in own), ZERO))
+
         for pid, person in sorted(members.items(), key=lambda kv: (kv[1].is_owner, kv[1].name)):
             if person.is_owner:
+                continue
+            if person.profit_base == net:
+                back, extra = net_part(pid)
+                taken += back + extra
+                rows.append({"participant": person, "invested": capital[pid], "share": pct(capital[pid], total_cost),
+                             "back": back, "extra": extra, "guarantee": ZERO, "commission": ZERO, "due": back + extra})
                 continue
 
             def segments(day, pid=pid):
@@ -225,7 +276,9 @@ def _settlements(upto) -> list[dict]:
         for pid, person in members.items():
             if person.is_owner:
                 back = q2(sum((sign * c * mine[l][3].get(pid, ZERO) for _d, sign, l, _a, _r, c, _x in parts), ZERO))
-                due = revenue_total - taken
+                # Чистая прибыль: и собственнику показываем часть после расходов
+                # цеха. Иначе — остаток выручки.
+                due = back + net_part(pid)[1] if net_supply else revenue_total - taken
                 rows.append({"participant": person, "invested": capital[pid], "share": pct(capital[pid], total_cost),
                              "back": back, "extra": due - back, "guarantee": ZERO, "commission": ZERO, "due": due})
         left = sum((lot[2].remaining_area for lot in mine.values()), ZERO)
@@ -273,7 +326,9 @@ def investor_totals(upto=None) -> list[dict]:
         mine = [(s, r) for s in full for r in s["participants"] if r["participant"].pk == person.pk]
         money = cash[person.pk]
         due = sum((r["due"] for _s, r in mine), ZERO)
-        if person.payout == Participant.Payout.MONTH and not person.is_owner:
+        # Чистая прибыль известна, когда месяц закончился: расходы ещё придут.
+        monthly = person.payout == Participant.Payout.MONTH or person.profit_base == Participant.ProfitBase.NET
+        if monthly and not person.is_owner:
             if earlier is None:
                 earlier = settlements(month_end_before)
             payable = sum((
@@ -298,8 +353,43 @@ def investor_totals(upto=None) -> list[dict]:
 
 
 def investor_liability(upto) -> list[dict]:
-    """Баланс: что цех должен инвестору = внёс − выплачено + сверх вложенного."""
+    """Баланс: что цех должен участнику = внёс − выплачено + сверх вложенного."""
     return [
         {**t, "debt": t["paid_in"] - t["paid_out"] + t["extra"]}
         for t in investor_totals(upto) if not t["participant"].is_owner
     ]
+
+
+@report_scope
+def profit_split(d_from, d_to) -> dict:
+    """«Кому сколько прибыли» за период: чистая прибыль по участникам.
+
+    Суммы — те же, что в карточках участников (разница расчёта на конец и на
+    начало периода); остаток чистой прибыли — собственника."""
+    from .pnl import pnl
+
+    p = pnl(d_from, d_to)
+    d_to = max(min(d_to, timezone.localdate()), d_from)
+    _supplies, lots, pieces = once("investor_pieces", _load)
+    before = {t["participant"].pk: t["extra"] for t in investor_totals(d_from - timedelta(days=1))}
+    money = defaultdict(lambda: ZERO)
+    for day, sign, roll, _area, _revenue, cost, _receipt in pieces:
+        if d_from <= day <= d_to:
+            for pid, weight in lots[roll][3].items():
+                money[pid] += sign * cost * weight
+    whole = max(p["cogs_total"], sum(money.values(), ZERO))
+    rows, given, theirs = [], ZERO, ZERO
+    for t in investor_totals(d_to):
+        person = t["participant"]
+        if person.is_owner:
+            continue
+        amount, sold = t["extra"] - before.get(person.pk, ZERO), q2(money[person.pk])
+        if amount or sold:
+            rows.append({"participant": person.pk, "name": person.name, "is_owner": False, "sold": sold,
+                         "share": pct(sold, whole), "amount": amount, "left": t["left"]})
+            given += amount
+            theirs += sold
+    owner = Participant.owner()
+    rows.append({"participant": owner.pk, "name": owner.name, "is_owner": True, "sold": q2(whole) - theirs,
+                 "share": pct(q2(whole) - theirs, whole), "amount": p["net_profit"] - given, "left": None})
+    return {"net_profit": p["net_profit"], "sold_cost": q2(whole), "rows": rows}

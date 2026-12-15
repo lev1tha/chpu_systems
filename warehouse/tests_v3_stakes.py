@@ -49,7 +49,7 @@ class StakesBase(CargoBase):
         self.ann = self.person("Инвестор А")
 
     def person(self, name, **rule):
-        r = self.client.post("/api/finance/participants/", {"name": name, **rule}, format="json")
+        r = self.client.post("/api/finance/participants/", {"name": name, "profit_base": "SALE", "payout": "SALE", **rule}, format="json")
         self.assertEqual(r.status_code, 201, r.data)
         return r.data["id"]
 

@@ -536,7 +536,7 @@ class CashEntrySerializer(serializers.ModelSerializer):
         need = self.FIXED_KIND.get(article)
         if need and self._value(attrs, "kind") != need:
             raise serializers.ValidationError({
-                "kind": "Дивиденды и выплата инвестору — расход, взнос инвестора — приход."
+                "kind": "Дивиденды и выплата участнику — расход, взнос участника — приход."
             })
         since, until = self._value(attrs, "period_from"), self._value(attrs, "period_to")
         if article != CashEntry.Article.DIVIDEND:
@@ -560,7 +560,7 @@ class CashEntrySerializer(serializers.ModelSerializer):
         if article in (CashEntry.Article.INVESTOR_IN, CashEntry.Article.INVESTOR_OUT):
             person = self._value(attrs, "participant")
             if person is None:
-                raise serializers.ValidationError({"participant": "Выберите инвестора."})
+                raise serializers.ValidationError({"participant": "Выберите участника."})
             if person.is_owner:
                 raise serializers.ValidationError({
                     "participant": "Собственнику — «Дивиденды» или «Изъятие», от него — «Вложение владельца»."
@@ -615,10 +615,15 @@ class ParticipantSerializer(serializers.ModelSerializer):
     class Meta:
         model = Participant
         fields = [
-            "id", "name", "phone", "note", "is_owner", "is_archived", "return_order", "profit_percent",
+            "id", "name", "phone", "note", "user", "is_owner", "is_archived", "profit_base", "return_order", "profit_percent",
             "guarantee_percent", "commission_percent", "payout", "created_at",
         ]
         read_only_fields = ["is_owner", "created_at"]
+
+    def validate_user(self, value):
+        if value is not None and value.role != "INVESTOR":
+            raise serializers.ValidationError("Вход участника — учётная запись с ролью «Инвестор».")
+        return value
 
     def _percent(self, value):
         if value is not None and not 0 <= value <= 100:

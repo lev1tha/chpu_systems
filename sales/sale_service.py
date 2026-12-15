@@ -1882,7 +1882,10 @@ def create_sale(
             from clients.advances import advance_available
 
             offset += min(advance_available(client), total - offset)
-        if pay_full:
+        if payment_method == Receipt.PaymentMethod.INVOICE:
+            # По счёту деньги подтвердит поручение; сразу — только наличная предоплата.
+            brought = min(max(Decimal(str(amount_paid or 0)), Decimal("0")), total - offset) if not pay_full else Decimal("0")
+        elif pay_full:
             brought = total - offset
         elif amount_paid is None:
             brought = Decimal("0")
@@ -1966,6 +1969,8 @@ def create_sale(
                 )
 
     receipt.save()
+    # Счёт, целиком закрытый авансом или сдачей клиента, — уже выручка.
+    recognize_sale(receipt, timezone.localtime(receipt.created_at).date())
     # Деньги, принятые при оформлении, — приход в кассовую книгу. Датируем
     # ДАТОЙ ЗАКАЗА: заказ задним числом принёс деньги тогда же, а не сегодня.
     #
@@ -1981,6 +1986,7 @@ def create_sale(
         cash.receipt_paid(
             receipt, brought, user=cashier,
             happened_on=timezone.localtime(receipt.created_at).date(),
+            method="CASH" if payment_method == Receipt.PaymentMethod.INVOICE else None,
         )
     return receipt
 
@@ -2150,6 +2156,35 @@ def add_items_to_receipt(receipt: Receipt, items_data, *, user=None, confirmed=(
         receipt.payment_status = Receipt.PaymentStatus.PENDING
     receipt.save(update_fields=["total_price", "amount_paid", "payment_status", "updated_at"])
     return receipt, surcharge
+
+
+def recognize_sale(receipt: Receipt, day=None) -> None:
+    """Продажа по счёту стала выручкой: за неё больше не должны (D-236).
+
+    День — день платежа (но не раньше самой продажи), им же ложатся деньги и
+    себестоимость. Строки, возвращённые ДО признания, выручкой не были ни дня:
+    дату возврата у них снимаем, иначе отчёт вычел бы их из месяца возврата."""
+    if receipt.payment_method != Receipt.PaymentMethod.INVOICE or receipt.revenue_recognized_at:
+        return
+    if receipt.status == Receipt.Status.CANCELLED or receipt_owed(receipt) > 0:
+        return
+    receipt.items.filter(is_returned=True).update(returned_at=None)
+    moment = day_to_moment(day) if day else timezone.now()
+    receipt.revenue_recognized_at = max(moment or timezone.now(), receipt.created_at)
+    receipt.save(update_fields=["revenue_recognized_at", "updated_at"])
+
+
+def unrecognize_sale(receipt: Receipt) -> None:
+    """Оплату по счёту отменили — выручки снова нет, долг остался."""
+    if receipt.payment_method != Receipt.PaymentMethod.INVOICE or not receipt.revenue_recognized_at:
+        return
+    if receipt_owed(receipt) <= 0:
+        return
+    from finance.periods import ensure_open
+
+    ensure_open(receipt.revenue_recognized_at, "Снять выручку этого дня")
+    receipt.revenue_recognized_at = None
+    receipt.save(update_fields=["revenue_recognized_at", "updated_at"])
 
 
 def recognize_online_sale(receipt: Receipt) -> None:
@@ -2338,8 +2373,7 @@ def _record_bad_debt(receipt: Receipt, amount: Decimal, *, day, note, user):
 @transaction.atomic
 def apply_payment(
     receipt: Receipt, amount=None, *, user=None, paid_on=None, method=None, note="",
-    keep_change=False, use_change=False,
-) -> Decimal:
+    keep_change=False, use_change=False, proof=False) -> Decimal:
     """Принять оплату долга по чеку. Возвращает РЕАЛЬНО зачтённую в долг сумму.
 
     `amount=None` — закрыть весь остаток. Больше остатка в долг не зачитываем:
@@ -2382,13 +2416,20 @@ def apply_payment(
     owed = receipt_owed(receipt)
     if owed <= 0:
         raise PaymentRejected("По этому чеку долга нет.")
-    if writing_off and receipt.revenue_recognized_at is None:
+    if writing_off and receipt.sold_at is None:
         raise PaymentRejected(
             "Неоплаченный онлайн-счёт не числится долгом — списывать нечего. "
             "Удалите заказ, если он не нужен."
         )
     if method is None and receipt.payment_method == Receipt.PaymentMethod.ONLINE:
         method = Receipt.PaymentMethod.CASH
+    if receipt.payment_method == Receipt.PaymentMethod.INVOICE:
+        method = method or Receipt.PaymentMethod.DEMIRBANK
+        if not proof and method not in (Receipt.PaymentMethod.CASH, Payment.Method.WRITE_OFF):
+            raise PaymentRejected(
+                f"Заказ №{receipt.order_number} продан по счёту: банковскую оплату подтверждают "
+                "платёжным поручением — приложите скриншот."
+            )
 
     change_part = Decimal("0")
     over = Decimal("0")
@@ -2422,6 +2463,7 @@ def apply_payment(
         recognize_online_sale(receipt)
 
     settled_on = paid_on or timezone.localdate()
+    recognize_sale(receipt, settled_on)
     if change_part > 0:
         Payment.objects.create(
             receipt=receipt, amount=change_part, method=Payment.Method.CHANGE,
@@ -3688,6 +3730,8 @@ def refund_receipt(receipt: Receipt, *, item_ids=None, user=None, method=None, q
             receipt=receipt, user=user,
             note=f"Возврат по заказу №{receipt.order_number}" if receipt.order_number else "",
         )
+    # По счёту: вернули столько, что за остальное уже заплачено, — это выручка.
+    recognize_sale(receipt, timezone.localdate())
     return receipt
 
 
@@ -3835,6 +3879,7 @@ def cancel_payment(receipt: Receipt, payment_id, *, user=None, reason="") -> Dec
     receipt.amount_paid = max(receipt.amount_paid - amount, Decimal("0"))
     receipt.payment_status = Receipt.PaymentStatus.PENDING
     receipt.save(update_fields=["amount_paid", "change_applied", "change_due", "payment_status", "updated_at"])
+    unrecognize_sale(receipt)
     return amount
 
 
@@ -3879,6 +3924,7 @@ def unpay_receipt(receipt: Receipt, *, user=None) -> Decimal:
     receipt.change_due = receipt.change_due - own_change
     receipt.payment_status = Receipt.PaymentStatus.PENDING
     receipt.save(update_fields=["amount_paid", "change_due", "payment_status", "updated_at"])
+    unrecognize_sale(receipt)
 
     Payment.objects.filter(receipt=receipt, method=Payment.Method.CHANGE).delete()
     money_back = Decimal("0")
@@ -3899,7 +3945,8 @@ def unpay_receipt(receipt: Receipt, *, user=None) -> Decimal:
     upfront = returned_cash - money_back
     if upfront > 0:
         Payment.objects.create(
-            receipt=receipt, amount=-upfront, method=receipt.payment_method,
+            receipt=receipt, amount=-upfront,
+            method=receipt.payment_method if receipt.payment_method in Payment.Method.values else Payment.Method.CASH,
             paid_on=timezone.localdate(), note="Откат оплаты при оформлении заказа",
             created_by=user,
         )

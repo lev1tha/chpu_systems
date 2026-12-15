@@ -22,6 +22,7 @@ from ..periods import add_months, local_day, month_end, month_start
 from . import depreciation
 from .balance import balance, equipment, opening_clients
 from .bridge import (
+    unconfirmed_on,
     _fx_settled, _is_supplier_payment, _openings, _sum_between, positions_by_group,
 )
 from .cashflow import _balances, cash_flow, classify, entries
@@ -365,6 +366,15 @@ def _client_rows(day, sign):
     return rows
 
 
+def _unconfirmed_rows(day, cost):
+    by_receipt = defaultdict(lambda: ZERO)
+    receipts = {}
+    for it in unconfirmed_on(day):
+        receipts[it.receipt_id] = it.receipt
+        by_receipt[it.receipt_id] += (it.cost_total or ZERO) if cost else it.sold_total
+    return [_receipt_row(receipts[pk], value, local_day(receipts[pk].sold_at)) for pk, value in by_receipt.items()]
+
+
 def _supplier_rows(day, sign):
     """Сальдо по поставщикам: сегодня — документами, раньше — составом."""
     from finance.material_sheet import purchases_from_stock
@@ -475,6 +485,8 @@ def _balance(line, d_to):
                 code__in=ExpenseKind.NO_CASH_CODES).values_list("id", flat=True)))
         if written:
             rows.append(_r("Списанные долги", -written))
+    elif line in ("unconfirmed", "shipped"):
+        rows = _unconfirmed_rows(d_to, line == "shipped")
     elif line == "client_money":
         rows = _client_rows(day, -1)
     elif line == "payables":
@@ -538,7 +550,7 @@ def _balance(line, d_to):
                                drill={"report": "pnl", "line": "net", "date_from": first, "date_to": last}))
             month = add_months(month, 1)
         rows += _by_article(day, A.DIVIDEND)
-        rows += [_r(f"Доля инвестора: {t['participant'].name}", -t["extra"],
+        rows += [_r(f"Доля участника: {t['participant'].name}", -t["extra"],
                     link=_link("participant", t["participant"].pk)) for t in investor_liability(day) if t["extra"]]
     else:
         raise UnknownLine(line)

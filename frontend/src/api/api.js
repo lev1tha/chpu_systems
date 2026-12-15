@@ -72,7 +72,15 @@ function refreshAccess() {
 // Раньше через 12 часов (срок access) любой запрос уводил на /login и терял
 // всё несохранённое; refresh-токен лежал в localStorage, но не использовался.
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // Изменение ждёт согласия инвестора: данных ещё нет. Экран, который их
+    // ждал, дальше не идёт — окно «Отправлено» перечитает страницу.
+    if (response.status === 202 && response.data?.approval) {
+      window.dispatchEvent(new CustomEvent("approval-sent", { detail: response.data }));
+      return new Promise(() => {});
+    }
+    return response;
+  },
   async (error) => {
     const { response, config } = error;
     if (response?.status !== 401 || !config) return Promise.reject(error);

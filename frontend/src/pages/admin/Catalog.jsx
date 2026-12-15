@@ -7,10 +7,10 @@ import RollStocktakeModal from "../../components/RollStocktakeModal.jsx";
 import CatalogGrid from "../../components/CatalogGrid.jsx";
 import DataTable from "../../components/DataTable.jsx";
 import GalleryModal from "../../components/GalleryModal.jsx";
-import Icon from "../../components/Icon.jsx";
 import Modal from "../../components/Modal.jsx";
 import ReceiveStockModal from "../../components/ReceiveStockModal.jsx";
 import LotsModal from "../../components/LotsModal.jsx";
+import MaterialCard from "../../components/MaterialCard.jsx";
 import MarkupHint from "../../components/MarkupHint.jsx";
 import RepriceModal from "../../components/RepriceModal.jsx";
 import ReorderPanel from "../../components/ReorderPanel.jsx";
@@ -180,7 +180,7 @@ const SectionLabel = ({ children }) => (
   </div>
 );
 
-export default function Catalog({ embedded = false }) {
+export default function Catalog({ embedded = false, onShelf }) {
   const { t } = useTranslation();
   const { toast, confirm } = useUI();
   const [materials, setMaterials] = useState([]);
@@ -203,6 +203,9 @@ export default function Catalog({ embedded = false }) {
   const [bulk, setBulk] = useState(false);
   const [repricing, setRepricing] = useState(false);
   const [transferring, setTransferring] = useState(null);
+  const [cardId, setCardId] = useState(null);   // открытая карточка материала
+  const [more, setMore] = useState(false);
+  const filters = [typeId, color, form].filter(Boolean).length;
 
   function load() {
     // page_size: без него приезжает первая страница из 25 материалов, и
@@ -456,56 +459,9 @@ export default function Catalog({ embedded = false }) {
     }
   }
 
-  // Промер доступен по каждому рулону отдельно: рулеткой меряют конкретный
-  // рулон на полке, а не «материал вообще».
-  const measureButtons = (m) =>
-    rollsOf(m).map((r) => (
-      <button
-        key={r.id}
-        className="secondary row-btn"
-        onClick={() => setMeasuring(r)}
-        title={`${r.code || `№${r.id}`} — ${r.metres_remaining} ${t("unit.METER")}`}
-      >
-        {t("stocktake.button")} {rollsOf(m).length > 1 ? (r.code || `№${r.id}`) : ""}
-      </button>
-    ));
-
-  const columns = [
-    {
-      key: "img",
-      label: "",
-      render: (m) =>
-        m.primary_image ? (
-          <img className="thumb" src={m.primary_image} alt="" onClick={() => setGallery(m)} style={{ cursor: "pointer" }} />
-        ) : (
-          <div className="thumb" style={{ display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-icon)" }}><Icon name="image" size={22} /></div>
-        ),
-    },
-    {
-      key: "name",
-      label: t("common.name"),
-      render: (m) => (
-        <>
-          <strong>{m.name}</strong>
-          {m.is_roll_material && <span className="chip" style={{ marginLeft: 6 }}>{t(`unit.${m.unit}`)}</span>}
-        </>
-      ),
-    },
-    {
-      key: "type",
-      label: t("warehouse.type"),
-      render: (m) => (
-        <span>
-          {m.type_name && <span className="chip">{m.type_name}</span>}
-          {m.thickness_mm != null && <span className="muted"> {trim(m.thickness_mm)} {t("unit.MM")}</span>}
-          {m.color && <span className="muted">{m.thickness_mm != null ? " · " : " "}{m.color}</span>}
-        </span>
-      ),
-    },
-    {
-      key: "quantity",
-      label: t("common.quantity"),
-      render: (m) => (
+  // Ячейки: одни и те же в списке и в карточке материала.
+  const typeText = (m) => [m.type_name, m.thickness_mm != null ? `${trim(m.thickness_mm)} ${t("unit.MM")}` : "", m.color].filter(Boolean).join(" · ");
+  const renderQty = (m) => (
         <>
           {/* Рулон меряют метрами — в них и показываем. «3,48 кв.м · ≈1 лист»
               для рулона отвечает не на тот вопрос: листа у него нет, а метры
@@ -562,32 +518,9 @@ export default function Catalog({ embedded = false }) {
             )
           )}
         </>
-      ),
-    },
-    // Порог — тем же форматом, что остаток: «2», а не «2.00» рядом с «0 кв.м».
-    // Минимум — в единицах материала (STK-06): «5 лист.», а не «14,88 кв.м».
-    {
-      key: "critical_balance",
-      label: t("warehouse.critical"),
-      render: (m) =>
-        m.stock_units && m.stock_units.kind !== "unit"
-          ? `${qty(m.stock_units.min)} ${m.stock_units.label}`
-          : qty(m.critical_balance),
-    },
-    // У закупочной цены единицы не было ВООБЩЕ: «980.00 сом» — за лист или за
-    // квадрат? Рядом стояла розничная «1470 сом/кв.м», и две цифры выглядели
-    // сравнимыми, хотя без единицы сравнивать их нельзя. Теперь единица есть у
-    // обеих, а для листового материала под ценой за кв.м стоит цена листа.
-    {
-      key: "purchase_price",
-      label: t("warehouse.purchasePrice"),
-      // У РУЛОНА закуп тоже в погонных метрах: он и покупается метрами, и
-      // продаётся метрами. Показывать его в кв.м, да ещё с припиской «за лист»,
-      // значило сравнивать несравнимое — рядом стоит розничная в сом/пог.м, и
-      // «166.67 сом/кв.м · 400 сом/лист» против «1000 сом/пог.м» не сводится
-      // никак. Листа у рулона нет вовсе.
-      render: (m) =>
-        m.sells_by_metre ? (
+      );
+  // У РУЛОНА закуп — в погонных метрах: он и покупается, и продаётся метрами.
+  const renderBuy = (m) => m.sells_by_metre ? (
           <>
             {/* К БЛИЖАЙШЕМУ, а не вверх: это производная цифра (цена за кв.м
                 × ширина), и округление вверх делало из настоящих 200 сом/пог.м
@@ -599,16 +532,9 @@ export default function Catalog({ embedded = false }) {
           </>
         ) : (
           <PriceCell m={m} value={m.purchase_price} t={t} />
-        ),
-    },
-    {
-      key: "price_per_unit",
-      label: t("warehouse.retailPrice"),
-      // У РУЛОНА розничная цена живёт в цене за погонный метр: он продаётся
-      // длиной, и `price_per_sqm` у него законно нулевой. Колонка читала только
-      // его — и показывала «0 сом/кв.м» на материале с настроенным прайсом.
-      render: (m) =>
-        m.sells_by_metre ? (
+        );
+  // У РУЛОНА розничная цена живёт в цене за погонный метр.
+  const renderRetail = (m) => m.sells_by_metre ? (
           <>
             {ceilSom(m.price_per_pm)}{" "}
             <span className="muted">
@@ -628,167 +554,107 @@ export default function Catalog({ embedded = false }) {
             pieceValue={m.is_roll_material ? m.piece_price : 0}
             t={t}
           />
-        ),
-    },
-    // Маржа текущей цены от закупа последней партии (STK-03). Красным — цена
-    // ниже закупа: пришла партия дороже, а карточка продаёт по-старому.
+        );
+  // Красным — цена ниже закупа: пришла партия дороже, а карточка продаёт по-старому.
+  const belowCost = (m) => m.pricing?.below_cost?.length > 0 && (
+    <span className="badge red" style={{ marginLeft: 6 }} title={t("stock2.belowCostHint")}>{t("stock2.belowCostBadge")}</span>
+  );
+
+  // В списке — только то, что ищут глазами; остальное и все действия — в карточке.
+  const columns = [
     {
-      key: "margin",
-      label: t("stock2.margin"),
-      render: (m) =>
-        m.pricing ? (
-          <>
-            {m.pricing.margin_percent != null && (
-              <span style={Number(m.pricing.margin_percent) < 0 ? { color: "var(--danger-ink)" } : undefined}>
-                {formatNumber(m.pricing.margin_percent, { max: 1 })}%
-              </span>
-            )}
-            {m.pricing.below_cost?.length > 0 && (
-              <span className="badge red" style={{ marginLeft: 6 }} title={t("stock2.belowCostHint")}>
-                {t("stock2.belowCostBadge")}
-              </span>
-            )}
-          </>
-        ) : null,
-    },
-    {
-      key: "actions",
-      label: t("common.actions"),
-      // «Изменить» и «Удалить» ПОДПИСАНЫ, а не спрятаны в серые иконки. Раньше
-      // они стояли безымянными значками 17px под большой кнопкой «Поступление»
-      // — заказчик их не нашёл и сообщил, что материал вообще нельзя ни
-      // поправить, ни удалить. Функция была; не было видно, что она есть.
+      key: "name",
+      label: t("common.name"),
       render: (m) => (
-        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-          <button
-            className="secondary row-btn"
-            onClick={() => setReceiving(m)}
-            title={t("supply.intake")}
-          >
-            <Icon name="inbox" size={14} /> {t("supply.intake")}
-          </button>
-          {/* Поправить остаток — рядом с приходом, а не в карточке материала:
-              «внесли 500 вместо 50» случается прямо здесь, и до сих пор
-              исправить это в интерфейсе было нечем. */}
-          {/* Промер рулеткой — по каждому рулону. У рулонного материала правка
-              общего остатка отвечает не на тот вопрос: меряют конкретный рулон
-              на полке, и расхождение должно остаться актом с причиной. Поэтому
-              у него кнопки «Остаток» (общее число в кв.м) НЕТ — сервер такую
-              правку и не примет: она списывала бы расхождение FIFO со старейшего
-              рулона, а не с того, который промеряли. Единственный случай, когда
-              число в карточке правится напрямую, — хвост сверх партий, и это
-              отдельная кнопка, видимая только когда хвост есть. */}
-          {measureButtons(m)}
-          {m.sells_by_metre ? (
-            hasLotsTail(m) && (
-              <button
-                className="secondary row-btn"
-                onClick={() => reconcileLots(m)}
-                title={t("warehouse.reconcileTitle", {
-                  qty: qty(m.quantity),
-                  lots: qty(lotsAreaOf(m).toFixed(4)),
-                })}
-              >
-                <Icon name="clipboard" size={14} /> {t("warehouse.reconcileLots")}
-              </button>
-            )
-          ) : (
-            <button
-              className="secondary row-btn"
-              onClick={() => setAdjusting(m)}
-              title={t("supply.inventory")}
-            >
-              <Icon name="clipboard" size={14} /> {t("warehouse.fixStock")}
-            </button>
-          )}
-          {/* Партии — и пустые тоже: опечатку в приходе находят, когда партия
-              уже распродана. Отсюда «Исправить приход». */}
-          {isAdmin && (
-            <button className="secondary row-btn" onClick={() => setLotsOf(m)}>
-              <Icon name="inbox" size={14} /> {t("lotFix.lots")}
-            </button>
-          )}
-          {Number(m.quantity) > 0 && (
-            <button className="secondary row-btn" onClick={() => setTransferring(m)}>
-              {t("stock2.transfer")}
-            </button>
-          )}
-          <button className="secondary row-btn" onClick={() => setEditing(m)}>
-            <Icon name="pencil" size={14} /> {t("common.edit")}
-          </button>
-          <button className="ghost row-btn row-danger" onClick={() => removeMaterial(m)}>
-            <Icon name="trash" size={14} /> {t("common.delete")}
-          </button>
-          <button className="ghost row-btn" onClick={() => setGallery(m)} title={t("warehouse.gallery")}>
-            <Icon name="image" size={14} />
-          </button>
-        </div>
+        <>
+          <button type="button" className="ghost mat-open" onClick={(e) => { e.stopPropagation(); setCardId(m.id); }}>{m.name}</button>
+          {typeText(m) && <div className="muted" style={{ fontSize: 12 }}>{typeText(m)}</div>}
+        </>
       ),
     },
+    { key: "quantity", label: t("stock3.have"), render: renderQty },
+    { key: "price_per_unit", label: t("stock3.price"), render: (m) => <>{renderRetail(m)}{belowCost(m)}</> },
+  ];
+
+  const card = materials.find((m) => m.id === cardId);
+  const cardFacts = (m) => [
+    [t("warehouse.type"), typeText(m)],
+    [t("stock3.have"), renderQty(m)],
+    [t("warehouse.retailPrice"), <>{renderRetail(m)}{belowCost(m)}</>],
+    [t("warehouse.purchasePrice"), renderBuy(m)],
+    [t("stock2.margin"), m.pricing?.margin_percent != null ? `${formatNumber(m.pricing.margin_percent, { max: 1 })}%` : null],
+    [t("warehouse.critical"), m.stock_units && m.stock_units.kind !== "unit" ? `${qty(m.stock_units.min)} ${m.stock_units.label}` : qty(m.critical_balance)],
+  ];
+  // Остаток рулона меряют по каждому рулону отдельно (акт с причиной), общее
+  // число в кв.м сервер у него не примет: оно списывало бы со старейшего.
+  // «Свести» видно, только когда есть хвост сверх партий.
+  const cardActions = (m) => [
+    [t("common.edit"), () => setEditing(m)],
+    ...(m.sells_by_metre
+      ? [
+          ...rollsOf(m).map((r) => [
+            `${t("stocktake.button")} ${rollsOf(m).length > 1 ? r.code || `№${r.id}` : ""}`.trim(),
+            () => setMeasuring(r), `${r.code || `№${r.id}`} — ${r.metres_remaining} ${t("unit.METER")}`,
+          ]),
+          hasLotsTail(m) && [t("warehouse.reconcileLots"), () => reconcileLots(m), t("warehouse.reconcileTitle", { qty: qty(m.quantity), lots: qty(lotsAreaOf(m).toFixed(4)) })],
+        ]
+      : [[t("stock3.fixStock"), () => setAdjusting(m)]]),
+    isAdmin && [t("stock3.lots"), () => setLotsOf(m)],
+    Number(m.quantity) > 0 && [t("stock3.transfer"), () => setTransferring(m)],
+    [t("warehouse.gallery"), () => setGallery(m)],
   ];
 
   return (
     <>
-      <div className="row" style={{ justifyContent: embedded ? "flex-end" : "space-between" }}>
-        {!embedded && <h1>{t("warehouse.title")}</h1>}
-        <div className="row" style={{ margin: 0, gap: 10 }}>
-          {/* Пачкой — основной способ завести каталог: полсотни материалов
-              модалкой по одной не заводят. */}
-          <button className="secondary" onClick={() => setBulk(true)}>{t("grid.open")}</button>
-          {/* Переоценка «× %» по отбору (XL-05/CALC-09) — вместо десятков правок. */}
-          {isAdmin && (
-            <button className="secondary" onClick={() => setRepricing(true)}>{t("stock2.repriceOpen")}</button>
-          )}
-          <button onClick={() => setEditing({ ...EMPTY })}>+ {t("warehouse.newMaterial")}</button>
-        </div>
-      </div>
-
-      <div className="toolbar">
-        <input
-          className="search"
-          placeholder={t("common.search")}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select value={typeId} onChange={(e) => setTypeId(e.target.value)}>
-          <option value="">{t("warehouse.allTypes")}</option>
-          {types.map((x) => (
-            <option key={x.id} value={x.id}>{x.name}</option>
-          ))}
-        </select>
-        <select value={form} onChange={(e) => setForm(e.target.value)}>
-          <option value="">{t("warehouse.allForms")}</option>
-          <option value="PIECE">{t("warehouse.formPiece")}</option>
-          <option value="SHEET">{t("supply.formSheet")}</option>
-          <option value="ROLL">{t("supply.formRoll")}</option>
-        </select>
-        {colors.length > 1 && (
-          <select value={color} onChange={(e) => setColor(e.target.value)}>
-            <option value="">{t("warehouse.allColors")}</option>
-            {colors.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-        )}
-        {/* Каталог с остатками и ценами — в Excel, с теми же фильтрами (XL-06). */}
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => downloadFile("/warehouse/materials/", {
-            export: "csv", ordering,
-            ...(search ? { search } : {}), ...(typeId ? { type: typeId } : {}),
-            ...(color ? { color } : {}), ...(form ? { form } : {}),
-          }, "katalog.csv")}
-        >
-          {t("stock2.toExcel")}
+      {!embedded && <h1>{t("warehouse.title")}</h1>}
+      <div className="mat-bar">
+        <input className="search" placeholder={t("common.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <button type="button" className={`pill${more || filters ? " on" : ""}`} aria-expanded={more} onClick={() => setMore(!more)}>
+          {t("stock3.more")}{filters ? ` · ${filters}` : ""}
         </button>
-        <select value={ordering} onChange={(e) => setOrdering(e.target.value)}>
-          <option value="name">{t("common.name")}</option>
-          <option value="quantity">{t("common.quantity")}</option>
-          <option value="price_per_unit">{t("warehouse.retailPrice")}</option>
-          <option value="thickness_mm">{t("warehouse.thickness")}</option>
-        </select>
+        <button type="button" onClick={() => setEditing({ ...EMPTY })}>+ {t("stock3.material")}</button>
       </div>
+      {more && (
+        <div className="mat-more">
+          <div>
+            <select aria-label={t("warehouse.type")} value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+              <option value="">{t("warehouse.allTypes")}</option>
+              {types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+            <select aria-label={t("supply.form")} value={form} onChange={(e) => setForm(e.target.value)}>
+              <option value="">{t("warehouse.allForms")}</option>
+              <option value="PIECE">{t("warehouse.formPiece")}</option>
+              <option value="SHEET">{t("supply.formSheet")}</option>
+              <option value="ROLL">{t("supply.formRoll")}</option>
+            </select>
+            {(colors.length > 1 || color) && (
+              <select aria-label={t("warehouse.allColors")} value={color} onChange={(e) => setColor(e.target.value)}>
+                <option value="">{t("warehouse.allColors")}</option>
+                {colors.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            )}
+            <select aria-label={t("stock3.sort")} value={ordering} onChange={(e) => setOrdering(e.target.value)}>
+              {[["name", "common.name"], ["quantity", "common.quantity"], ["price_per_unit", "warehouse.retailPrice"], ["thickness_mm", "warehouse.thickness"]].map(([k, l]) => (
+                <option key={k} value={k}>{t("stock3.sort")}: {t(l).toLowerCase()}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            {onShelf && <button type="button" className="secondary" onClick={onShelf}>{t("warehouse.tabShelf")}</button>}
+            <button type="button" className="secondary" onClick={() => setBulk(true)}>{t("grid.open")}</button>
+            {isAdmin && <button type="button" className="secondary" onClick={() => setRepricing(true)}>{t("stock2.repriceOpen")}</button>}
+            {/* Каталог в Excel — с теми же фильтрами (XL-06). */}
+            <button type="button" className="secondary"
+              onClick={() => downloadFile("/warehouse/materials/", {
+                export: "csv", ordering,
+                ...(search ? { search } : {}), ...(typeId ? { type: typeId } : {}),
+                ...(color ? { color } : {}), ...(form ? { form } : {}),
+              }, "katalog.csv")}>
+              {t("stock2.toExcel")}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* «К заказу» (STK-06): что упало до минимума и сколько докупить. */}
       <ReorderPanel reloadKey={materials} />
@@ -796,10 +662,18 @@ export default function Catalog({ embedded = false }) {
       <DataTable
         columns={columns}
         rows={materials}
+        onRowClick={(m) => setCardId(m.id)}
+        filtered={!!(search || filters)}
+        onReset={() => { setSearch(""); setTypeId(""); setColor(""); setForm(""); }}
         rowClass={(m) => (
           (Number(m.quantity) > 0 && m.is_below_critical) || m.pricing?.below_cost?.length ? "warn" : ""
         )}
       />
+
+      {card && (
+        <MaterialCard material={card} facts={cardFacts(card)} actions={cardActions(card)}
+          danger={() => removeMaterial(card)} onClose={() => setCardId(null)} />
+      )}
 
       {gallery && (
         <GalleryModal

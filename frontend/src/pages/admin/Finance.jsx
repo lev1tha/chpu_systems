@@ -154,7 +154,7 @@ export default function Finance() {
 
       {tab === "home" && (failed ? <LoadError onRetry={loadHome} /> : !home ? <p className="muted">{t("common.loading")}</p> : (
         <HomeTab data={home} period={period} code={code} revision={revision} readOnly={readOnly} onChanged={reload}
-          onOpenSupply={(id) => setCard({ type: "supply", id })}
+          onOpenSupply={(id) => setCard({ type: "supply", id })} onOpenReceipt={(id) => openLink({ type: "receipt", id })} onOpenPerson={(id) => setCard({ type: "participant", id })}
           onDrill={(report, line) => setDrill({ report, line })}
           onReport={(f) => { setForm(f); setTab("reports"); }} />
       ))}

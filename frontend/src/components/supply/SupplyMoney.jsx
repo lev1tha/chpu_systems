@@ -10,6 +10,7 @@ import Modal from "../Modal.jsx";
 import PaySupplierModal from "../PaySupplierModal.jsx";
 import { useUI } from "../UIProvider.jsx";
 import CargoFields, { cargoPayload, emptyCargo } from "./CargoFields.jsx";
+import { PayState } from "./Invoices.jsx";
 import StakesEditor, { stakesPayload, stakesProblem, stakesValue } from "./StakesEditor.jsx";
 
 export function Owners({ owners }) {
@@ -20,8 +21,75 @@ export function Owners({ owners }) {
   );
 }
 
-// Деньги накладной: карго и себестоимость строк с ним, чьи деньги, расчёт с
-// участниками. `onChanged(supply)` отдаёт свежую накладную.
+/** Строки прихода — одна таблица: сколько, сумма, цена с карго, чьи деньги. */
+export function SupplyLines({ supply, money, onFix }) {
+  const { t } = useTranslation();
+  const stakes = supply.stakes || [];
+  const owners = (l) => {
+    const own = stakes.filter((s) => s.line === l.id);
+    return own.length ? own : stakes.filter((s) => s.line == null);
+  };
+  const perUnit = (l, v) => (Number(l.full_cost) && l.full_unit_cost != null ? (Number(v) * Number(l.full_unit_cost)) / Number(l.full_cost) : null);
+  const pieces = (l) => l.return_total != null && l.return_unit && l.return_unit !== l.unit;
+  return (
+    <div className="table-scroll" style={{ marginTop: 14 }}>
+      <table className="table plain-table">
+        <thead><tr>
+          <th>{t("checkout.material")}</th><th className="r">{t("supplies.howMany")}</th>
+          {money && <><th className="r">{t("supplies.sumShort")}</th><th className="r">{t(Number(supply.cargo_total) ? "stock3.priceCargo" : "stock3.unitPrice")}</th></>}
+          {money && stakes.length > 0 && <th>{t("cargo.whose")}</th>}
+          {onFix && <th />}
+        </tr></thead>
+        <tbody>
+          {supply.lines.map((l) => (
+            <tr key={l.id}>
+              <td><strong>{l.material_name}</strong>{l.code && <div className="muted" style={{ fontSize: 12 }}>{l.code}</div>}</td>
+              <td className="r">
+                {pieces(l) ? <>{num(l.return_total)} {l.return_unit}<div className="muted" style={{ fontSize: 12 }}>{num(l.quantity)} {l.unit}</div></> : <>{num(l.quantity)} {l.unit}</>}
+              </td>
+              {money && (
+                <>
+                  <td className="r">{som(l.cost)}{l.cost_fc != null && supply.currency !== "KGS" && <div className="muted" style={{ fontSize: 12 }}>{num(l.cost_fc)} {supply.currency}</div>}</td>
+                  <td className="r">
+                    <strong>{l.full_unit_cost == null ? num(l.unit_cost) : num(l.full_unit_cost)}</strong> <span className="muted">/{l.full_unit_cost == null ? l.unit : l.return_unit}</span>
+                    {Number(l.cargo_cost) > 0 && perUnit(l, 1) != null && (
+                      <div className="muted" style={{ fontSize: 12 }}>{num(perUnit(l, l.cost))} + {num(perUnit(l, l.cargo_cost))} {t("cargo.cargo").toLowerCase()}</div>
+                    )}
+                  </td>
+                </>
+              )}
+              {money && stakes.length > 0 && <td><Owners owners={owners(l)} /></td>}
+              {onFix && <td className="r"><button type="button" className="ghost row-btn" aria-label={`${t("stock3.fixLine")}: ${l.material_name}`} title={t("stock3.fixLine")} onClick={() => onFix(l)}><Icon name="pencil" size={15} /></button></td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Шапка прихода: сколько, от кого, когда и что с оплатой. */
+export function SupplyHead({ supply }) {
+  const { t } = useTranslation();
+  const debt = Number(supply.debt);
+  return (
+    <div className="rc-head">
+      <div>
+        <strong>{som(supply.total_cost)}</strong>
+        <span className="muted">{[supply.supplier_name, formatDate(supply.received_on)].filter(Boolean).join(" · ")}</span>
+      </div>
+      {!supply.is_opening && (
+        <div>
+          <PayState value={debt <= 0 ? "PAID" : Number(supply.paid_total) > 0 ? "PART" : "UNPAID"} />
+          {debt > 0 && <span className="muted">{t("bills.leftN", { sum: som(debt) })}{supply.debt_foreign != null ? ` · ${num(supply.debt_foreign)} ${supply.currency}` : ""}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Деньги прихода: карго, чьи деньги, расчёт с участниками.
+// `onChanged(supply)` отдаёт свежий приход.
 export default function SupplyMoney({ supply, readOnly, onChanged }) {
   const { t } = useTranslation();
   const { toast, confirm } = useUI();
@@ -83,31 +151,12 @@ export default function SupplyMoney({ supply, readOnly, onChanged }) {
     return undefined;
   }
 
-  const cargoTotal = Number(supply.cargo_total || 0);
-  const lineOwners = (l) => {
-    const own = (supply.stakes || []).filter((s) => s.line === l.id);
-    return own.length ? { own: true, list: own } : { own: false, list: (supply.stakes || []).filter((s) => s.line == null) };
-  };
-  const basisOf = (l) => (Number(l.full_unit_cost) && Number(l.full_cost) ? (Number(l.cost) * Number(l.full_unit_cost)) / Number(l.full_cost) : null);
-
   return (
     <>
-      <div className="row" style={{ justifyContent: "space-between", margin: "18px 0 8px", flexWrap: "wrap", gap: 8 }}>
-        <h3 style={{ margin: 0 }}>{t("cargo.title")}</h3>
-        {!readOnly && (
-          <span className="row" style={{ margin: 0, gap: 8 }}>
-            <button type="button" className="secondary row-btn" onClick={() => { loadSuppliers(); setCargoErr(""); setCargo({ ...emptyCargo(), received_on: today() }); }}>
-              + {t(cargoTotal ? "cargo.addMore" : "cargo.addLater")}
-            </button>
-            <button type="button" className="secondary row-btn" onClick={() => setStakes(stakesValue(supply))}>{t("cargo.whoseMoney")}</button>
-          </span>
-        )}
-      </div>
-      {(supply.cargos || []).length === 0 && <p className="muted" style={{ fontSize: 13, margin: 0 }}>{t("cargo.none")}</p>}
       {(supply.cargos || []).map((c) => (
         <div className="crow" key={c.id}>
           <span className="k">
-            {formatDate(c.received_on)} · {c.supplier_name || t("cargo.noCarrier")} · {t(`cargo.basis_${c.basis || "SUM"}`)}
+            {t("cargo.cargo")} · {formatDate(c.received_on)} · {c.supplier_name || t("cargo.noCarrier")} · {t(`cargo.basis_${c.basis || "SUM"}`)}
             {Number(c.to_cogs) > 0 ? <div className="muted" style={{ fontSize: 12 }}>{t("cargo.lateNote", { sum: som(c.to_cogs) })}</div> : null}
           </span>
           <span>
@@ -119,42 +168,16 @@ export default function SupplyMoney({ supply, readOnly, onChanged }) {
         </div>
       ))}
 
-      {(cargoTotal > 0 || hasStakes) && (
-        <div className="table-scroll" style={{ marginTop: 10 }}>
-          <table className="table plain-table">
-            <thead><tr>
-              <th>{t("common.name")}</th><th className="r">{t("cargo.buyUnit")}</th><th className="r">{t("supplies.lineCost")}</th>
-              <th className="r">{t("cargo.share")}</th><th className="r">{t("cargo.cargo")}</th><th className="r">{t("cargo.lotTotal")}</th>
-              <th className="r">{t("cargo.fullUnit")}</th>{hasStakes && <th>{t("cargo.whose")}</th>}
-            </tr></thead>
-            <tbody>
-              {supply.lines.map((l) => {
-                const o = lineOwners(l);
-                return (
-                  <tr key={l.id}>
-                    <td><strong>{l.material_name}</strong></td>
-                    <td className="r">{basisOf(l) == null ? "—" : num(basisOf(l))}</td>
-                    <td className="r">{num(l.cost)}</td>
-                    <td className="r">{cargoTotal ? `${num(Math.round((Number(l.cargo_cost) * 1000) / cargoTotal) / 10)}%` : "—"}</td>
-                    <td className="r">{Number(l.cargo_cost) ? `+${num(l.cargo_cost)}` : "—"}</td>
-                    <td className="r">{num(l.full_cost)}</td>
-                    <td className="r"><strong>{l.full_unit_cost == null ? "—" : num(l.full_unit_cost)}</strong> <span className="muted">/{l.return_unit}</span></td>
-                    {hasStakes && <td><Owners owners={o.list} /> <span className="muted" style={{ fontSize: 12 }}>{t(o.own ? "cargo.own" : "cargo.likeSupply")}</span></td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot><tr>
-              <td>{t("fin3.total")}</td><td /><td className="r">{num(supply.total_cost)}</td><td className="r">{cargoTotal ? "100%" : ""}</td>
-              <td className="r">{num(cargoTotal)}</td><td className="r">{num(supply.landed_total)}</td><td />{hasStakes && <td />}
-            </tr></tfoot>
-          </table>
+      {!readOnly && (
+        <div className="sup-extra">
+          <button type="button" className="pill" onClick={() => { loadSuppliers(); setCargoErr(""); setCargo({ ...emptyCargo(), received_on: today() }); }}>+ {t("cargo.short")}</button>
+          <button type="button" className={`pill${supply.funds_known === false ? " on" : ""}`} onClick={() => setStakes(stakesValue(supply))}>{hasStakes ? t("cargo.whoseMoney") : `+ ${t("fin3.investor")}`}</button>
         </div>
       )}
 
       {calc?.participants?.length > 0 && (
-        <>
-          <h3 style={{ margin: "18px 0 4px" }}>{t("cargo.calcTitle")}</h3>
+        <details className="rc-more">
+          <summary>{t("cargo.calcTitle")}</summary>
           <p className="muted" style={{ fontSize: 13, margin: "0 0 8px" }}>
             {t("cargo.calcHint", { revenue: num(calc.revenue), cost: num(calc.cost), profit: num(calc.profit) })}
             {Number(calc.written_off) > 0 ? ` ${t("investors.writtenOff", { sum: som(calc.written_off) })}` : ""}
@@ -177,7 +200,7 @@ export default function SupplyMoney({ supply, readOnly, onChanged }) {
               </tbody>
             </table>
           </div>
-        </>
+        </details>
       )}
 
       {cargo && (
@@ -217,25 +240,16 @@ export function SupplyView({ id, readOnly, onClose, onChanged }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   if (!supply) return null;
-  const rows = [
-    [t("supplies.date"), formatDate(supply.received_on)], [t("supplies.supplier"), supply.supplier_name || "—"],
-    [t("supplies.total"), som(supply.total_cost)], [t("supplies.paidTo"), som(supply.paid_total)], [t("supplies.debt"), som(supply.debt)],
-  ];
   return (
-    <Modal wide title={`${t("supplies.docTitle")} ${supply.number || `#${supply.id}`}`} onClose={onClose}
+    <Modal wide="mid" title={`${t("supplies.docTitle")} ${supply.number || `#${supply.id}`}`} onClose={onClose}
       footer={
         <>
           {!readOnly && !supply.is_opening && Number(supply.debt) > 0 && <button onClick={() => setPaying(true)}>{t("supplies.payBtn")}</button>}
           <button className="secondary" onClick={onClose}>{t("common.close")}</button>
         </>
       }>
-      {rows.map(([k, v]) => <div className="crow" key={k}><span className="k">{k}</span><span>{v}</span></div>)}
-      <div className="table-scroll" style={{ marginTop: 10 }}>
-        <table className="table plain-table">
-          <thead><tr><th>{t("common.name")}</th><th className="r">{t("supplies.received")}</th><th className="r">{t("supplies.lineCost")}</th></tr></thead>
-          <tbody>{supply.lines.map((l) => <tr key={l.id}><td>{l.material_name}</td><td className="r">{num(l.quantity)} {l.unit}</td><td className="r">{num(l.cost)}</td></tr>)}</tbody>
-        </table>
-      </div>
+      <SupplyHead supply={supply} />
+      <SupplyLines supply={supply} money />
       {!supply.is_opening && <SupplyMoney supply={supply} readOnly={readOnly} onChanged={(s) => { setSupply(s); onChanged?.(); }} />}
       {paying && (
         <PaySupplierModal

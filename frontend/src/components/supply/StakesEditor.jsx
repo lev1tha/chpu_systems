@@ -62,6 +62,10 @@ export function stakesValue(supply) {
   return value;
 }
 
+const freeMoney = (people, id) => {
+  const t = people.find((p) => String(p.id) === String(id))?.totals;
+  return t ? Math.max(0, Number(t.paid_in) - Number(t.invested)) : 0;
+};
 const blankRow = (people) => {
   const only = people.filter((p) => !p.is_owner && !p.is_archived);
   return { participant: only.length === 1 ? String(only[0].id) : "", amount: "", percent: "", account: "" };
@@ -79,7 +83,12 @@ function Rows({ rows, whole, people, details, onChange, onNew }) {
       {rows.map((r, i) => (
         <div className="stake-row" key={i}>
           <select aria-label={t("fin3.investor")} value={r.participant}
-            onChange={(e) => (e.target.value === "__new" ? onNew(i) : patch(i, { participant: e.target.value }))}>
+            onChange={(e) => {
+              if (e.target.value === "__new") return onNew(i);
+              // Внёс деньги и ещё не вложил — подставляем их, не больше остатка прихода.
+              const free = r.amount || r.percent ? 0 : Math.min(freeMoney(people, e.target.value), rest);
+              return patch(i, { participant: e.target.value, ...(free > 0 ? { amount: String(cents(free)) } : {}) });
+            }}>
             <option value="">{t("cargo.who")}</option>
             {people.filter((p) => !p.is_owner && (!p.is_archived || String(p.id) === String(r.participant))).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             <option value="__new">+ {t("investors.add")}</option>
@@ -118,7 +127,7 @@ function Rows({ rows, whole, people, details, onChange, onNew }) {
 // «Чьи деньги?» — «Только мои» (value = null) или «Есть инвестор». Доли по
 // строкам и взнос деньгами спрятаны под «Подробнее»: нужны редко.
 // `lines` — [{key, label, cost}], стоимость вместе с карго.
-export default function StakesEditor({ value, onChange, total, lines, compact }) {
+export default function StakesEditor({ value, onChange, total, lines, compact, chosen, onChoose }) {
   const { t } = useTranslation();
   const [people, setPeople] = useState([]);
   const [creating, setCreating] = useState(null);
@@ -147,8 +156,8 @@ export default function StakesEditor({ value, onChange, total, lines, compact })
       ) : (
         <div className="row" style={{ margin: 0, gap: 12, flexWrap: "wrap", alignItems: "center" }}>
           <h3 style={{ margin: 0 }}>{t("cargo.whoseMoney")}</h3>
-          <Segmented label={t("cargo.whoseMoney")} value={value ? "INV" : "OWN"}
-            onChange={(v) => (v === "OWN" ? onChange(null) : !value && open())}
+          <Segmented label={t("cargo.whoseMoney")} value={chosen === null ? "" : value ? "INV" : "OWN"}
+            onChange={(v) => { onChoose?.(v); if (v === "OWN") onChange(null); else if (!value) open(); }}
             options={[{ key: "OWN", label: t("cargo.onlyMine") }, { key: "INV", label: t("cargo.hasInvestor") }]} />
         </div>
       )}

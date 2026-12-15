@@ -18,6 +18,9 @@ class User(AbstractUser):
         # принимать деньги и трогать склад он не может — иначе он проверял бы
         # собственную работу.
         ACCOUNTANT = "ACCOUNTANT", _("Бухгалтер")
+        # Долевой участник: видит закупы, склад и финансы, сам ничего не меняет,
+        # но без его согласия изменения склада и финансов не проводятся (D-240).
+        INVESTOR = "INVESTOR", _("Инвестор")
 
     role = models.CharField(
         _("роль"),
@@ -76,7 +79,8 @@ class User(AbstractUser):
 
     @property
     def is_accountant_role(self) -> bool:
-        return self.role == self.Role.ACCOUNTANT
+        """Проверяющий: смотрит, но не правит. Инвестору — те же права чтения."""
+        return self.role in (self.Role.ACCOUNTANT, self.Role.INVESTOR)
 
     @property
     def sees_money(self) -> bool:

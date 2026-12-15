@@ -26,7 +26,7 @@ from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from sales.models import Receipt, TransactionItem
-from warehouse.models import InventoryLog, MaterialMonthOpening, Roll, SupplierReturnLine, SupplyLine
+from warehouse.models import InventoryLog, MaterialMonthOpening, Roll, SupplierReturnLine, Supply, SupplyLine
 
 ZERO = Decimal("0")
 _CENT = Decimal("0.01")
@@ -222,6 +222,14 @@ def purchases_from_stock_by_day(d_from=None, d_to=None) -> dict:
         lines = lines.filter(supply__received_on__lte=d_to)
     for row in lines.values("supply__received_on").annotate(v=Sum("cost")):
         out[row["supply__received_on"]] += row["v"] or ZERO
+    # Карго — часть закупа: оно входит в цену партий (Ф-3), своей датой.
+    cargo = Supply.objects.filter(cargo_for__isnull=False)
+    if d_from:
+        cargo = cargo.filter(received_on__gte=d_from)
+    if d_to:
+        cargo = cargo.filter(received_on__lte=d_to)
+    for day, amount in cargo.values_list("received_on", "cargo_amount"):
+        out[day] += amount
     # Возврат поставщику по накладной закрытого месяца — датой возврата, с
     # минусом (D-171): сама накладная и закуп её месяца не меняются.
     back = SupplierReturnLine.objects.filter(ret__in_place=False).exclude(ret__supply__is_opening=True)

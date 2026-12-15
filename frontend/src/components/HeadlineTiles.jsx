@@ -75,11 +75,12 @@ export default function HeadlineTiles({ headline }) {
 
   function openBridge() {
     try {
-      localStorage.setItem("financeTab", "bridge");
+      localStorage.setItem("financeTab", "reports");
+      localStorage.setItem("financeForm", "cash-flow");
     } catch {
       /* приватный режим — откроется вкладка по умолчанию */
     }
-    navigate("/admin/finance");
+    navigate(window.location.pathname.startsWith("/acc") ? "/acc/finance" : "/admin/finance");
   }
 
   return (

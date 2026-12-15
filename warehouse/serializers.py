@@ -785,6 +785,11 @@ class RollSerializer(serializers.ModelSerializer):
     def get_cost_per_pm(self, obj):
         return obj.cost_per_pm if _sees_money(self.context) else None
 
+    cargo_cost = serializers.SerializerMethodField()
+
+    def get_cargo_cost(self, obj):
+        return obj.cargo_cost if _sees_money(self.context) else None
+
     def get_purchase_cost(self, obj):
         return obj.purchase_cost if _sees_money(self.context) else None
 
@@ -832,6 +837,7 @@ class RollSerializer(serializers.ModelSerializer):
             "declared_length",
             "shortfall",
             "purchase_cost",
+            "cargo_cost",
             "cost_per_sqm",
             "supplier_debt",
             "received_at",
@@ -1163,6 +1169,23 @@ class SupplyLineSerializer(_NumbersMixin, serializers.ModelSerializer):
     return_unit = serializers.SerializerMethodField()
     returnable = serializers.SerializerMethodField()
     return_total = serializers.SerializerMethodField()
+    # Карго строки и себестоимость с ним: «140 + 20 карго = 160» (Ф-3).
+    cargo_cost = serializers.SerializerMethodField()
+    full_cost = serializers.SerializerMethodField()
+    full_unit_cost = serializers.SerializerMethodField()
+
+    def get_cargo_cost(self, obj):
+        return obj.roll.cargo_cost if obj.roll_id else Decimal("0")
+
+    def get_full_cost(self, obj):
+        return obj.cost + self.get_cargo_cost(obj)
+
+    def get_full_unit_cost(self, obj):
+        # За ту единицу, в которой считает человек: лист, метр, штуку.
+        from .supplier_returns import line_unit
+
+        units = line_unit(obj)[2] if obj.pk else None
+        return (self.get_full_cost(obj) / units).quantize(Decimal("0.01")) if units else None
 
     class Meta:
         model = SupplyLine
@@ -1172,6 +1195,7 @@ class SupplyLineSerializer(_NumbersMixin, serializers.ModelSerializer):
             "quantity", "unit", "unit_code", "cost", "cost_fc", "unit_cost", "code",
             # Партия строки — кнопке «Исправить приход» в карточке накладной.
             "roll", "return_unit", "returnable", "return_total",
+            "cargo_cost", "full_cost", "full_unit_cost",
         ]
         extra_kwargs = {
             "roll": {"read_only": True},
@@ -1215,6 +1239,7 @@ class SupplyLineSerializer(_NumbersMixin, serializers.ModelSerializer):
         if not _sees_money(self.context):
             data["cost"] = data["cost_fc"] = data["unit_cost"] = None
             data["returnable"] = data["return_total"] = None
+            data["cargo_cost"] = data["full_cost"] = data["full_unit_cost"] = None
         return data
 
     def get_unit(self, obj):
@@ -1290,7 +1315,7 @@ class SupplierOpeningDebtSerializer(serializers.ModelSerializer):
 _MONEY_FIELDS = (
     "stated_total", "paid_amount", "paid_account", "total_cost", "discrepancy", "debt",
     "paid_total", "overpaid", "total_foreign", "paid_foreign", "debt_foreign", "returned_after",
-    "paid_cash",
+    "paid_cash", "cargo_amount", "cargo_total", "landed_total",
 )
 
 
@@ -1321,6 +1346,39 @@ class SupplySerializer(_NumbersMixin, serializers.ModelSerializer):
     payments = SupplierPaymentSerializer(many=True, read_only=True)
     returns = SupplierReturnSerializer(many=True, read_only=True)
     possible_duplicate_of = serializers.SerializerMethodField()
+    # Карго накладной и чьи деньги в ней (Финансы v3). Само карго — тоже
+    # накладная (`cargo_for`), без строк.
+    cargos = serializers.SerializerMethodField()
+    cargo_total = serializers.SerializerMethodField()
+    landed_total = serializers.SerializerMethodField()
+    stakes = serializers.SerializerMethodField()
+    cargo_for_number = serializers.SerializerMethodField()
+
+    def get_cargos(self, obj):
+        return [
+            {
+                "id": c.pk, "number": c.number, "supplier": c.supplier_id,
+                "supplier_name": c.supplier.name if c.supplier_id else "", "received_on": c.received_on,
+                "amount": c.cargo_amount, "amount_fc": c.cargo_amount_fc, "currency": c.currency, "rate": c.rate,
+                "basis": c.cargo_basis, "paid_total": c.paid_total, "debt": c.debt, "note": c.note,
+                "to_cogs": sum((s.to_cogs for s in c.cargo_shares.all()), Decimal("0")),
+            }
+            for c in obj.cargos.all()
+        ]
+
+    def get_cargo_total(self, obj):
+        return sum((c.cargo_amount for c in obj.cargos.all()), Decimal("0"))
+
+    def get_landed_total(self, obj):
+        return obj.total_cost + self.get_cargo_total(obj)
+
+    def get_stakes(self, obj):
+        from .stakes import stakes_payload
+
+        return stakes_payload(obj)
+
+    def get_cargo_for_number(self, obj):
+        return (obj.cargo_for.number or f"#{obj.cargo_for_id}") if obj.cargo_for_id else None
 
     class Meta:
         model = Supply
@@ -1332,9 +1390,11 @@ class SupplySerializer(_NumbersMixin, serializers.ModelSerializer):
             "total_cost", "discrepancy", "debt", "paid_total", "paid_cash", "overpaid",
             "total_foreign", "paid_foreign", "debt_foreign", "returned_after", "period_closed",
             "payments", "returns", "possible_duplicate_of",
+            "cargos", "cargo_total", "landed_total", "stakes",
+            "cargo_for", "cargo_for_number", "cargo_amount", "cargo_basis",
             "created_by", "created_by_name", "created_at",
         ]
-        read_only_fields = ["created_by", "created_at"]
+        read_only_fields = ["created_by", "created_at", "cargo_for", "cargo_amount", "cargo_basis"]
 
     def get_possible_duplicate_of(self, obj):
         return (self.context.get("dupes") or {}).get(obj.id)
@@ -1434,6 +1494,7 @@ class SupplySerializer(_NumbersMixin, serializers.ModelSerializer):
                 data[name] = None
             data["payments"] = None
             data["returns"] = None
+            data["cargos"] = data["stakes"] = None
         return data
 
 

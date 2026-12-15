@@ -42,9 +42,9 @@ export default function ExpenseKindFormModal({ kind, block, onClose, onSaved }) 
       ? api.post("/finance/expense-kinds/", form)
       : api.patch(`/finance/expense-kinds/${kind.id}/`, form);
     req
-      .then(() => {
+      .then((r) => {
         toast(isNew ? t("kinds.created") : t("common.saved"));
-        onSaved?.();
+        onSaved?.(r.data);
         onClose();
       })
       .catch((e) => toast(apiError(e, t("common.error")), "error"))

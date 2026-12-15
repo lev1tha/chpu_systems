@@ -30,7 +30,7 @@ from django.utils import timezone
 from accounts.models import User
 from clients.models import Client
 from finance.material_sheet import collect_flows, collect_manual, opening_for, to_units
-from finance.models import ExpenseEntry, ExpenseKind
+from finance.models import CashEntry, ExpenseEntry, ExpenseKind
 from sales import sale_service
 from sales.models import Receipt, TransactionItem
 from services.models import PrintingService
@@ -173,8 +173,12 @@ def _backdate(receipt, moment):
     выглядел бы странно: чеки за июль, а движения по ним — сегодняшним числом.
     В бою так и надо: материал уходит со склада тогда, когда его отдали.
     """
-    Receipt.objects.filter(pk=receipt.pk).update(created_at=moment)
+    # Выручка и деньги — тем же днём: раньше двигались только чек и склад, и
+    # демо-месяц стоял с выручкой 0, а Баланс не сходился ровно на
+    # себестоимость демо-продаж (нашёл новый Баланс, 2026-12-15).
+    Receipt.objects.filter(pk=receipt.pk).update(created_at=moment, revenue_recognized_at=moment)
     InventoryLog.objects.filter(receipt=receipt).update(happened_at=moment)
+    CashEntry.objects.filter(receipt=receipt).update(happened_on=timezone.localdate(moment))
 
 
 def _backdate_return(receipt, moment):
@@ -182,6 +186,10 @@ def _backdate_return(receipt, moment):
     InventoryLog.objects.filter(
         receipt=receipt, type=InventoryLog.Type.RETURN
     ).update(happened_at=moment)
+    TransactionItem.objects.filter(receipt=receipt, is_returned=True).update(returned_at=moment)
+    CashEntry.objects.filter(
+        receipt=receipt, article=CashEntry.Article.REFUND
+    ).update(happened_on=timezone.localdate(moment))
 
 
 class Command(BaseCommand):

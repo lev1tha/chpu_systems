@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import api from "../../api/api.js";
 import { apiError } from "../../api/errors.js";
@@ -231,6 +231,16 @@ export default function Clients() {
     setShowAllPayments(false);
     setMerging(null);
   }
+
+  // Прямая ссылка «?client=12» — из детализации «Финансов».
+  const [linkParams, setLinkParams] = useSearchParams();
+  useEffect(() => {
+    const id = linkParams.get("client");
+    if (!id) return;
+    openDetail({ id });
+    setLinkParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function changeCardRange(next) {
     setCardRange(next);

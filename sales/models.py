@@ -687,10 +687,32 @@ class TransactionItemLot(models.Model):
     metres = models.DecimalField(
         _("взято, пог.м"), max_digits=16, decimal_places=6, null=True, blank=True
     )
+    # По какой себестоимости взяли (Ф-3). Карго может подорожать партию ПОСЛЕ
+    # продажи; при возврате разница уходит поправкой. Пусто — старые записи:
+    # карго их партии, если придёт, сначала запишет сюда цену до него.
+    cost = models.DecimalField(
+        _("себестоимость взятого"), max_digits=14, decimal_places=2, null=True, blank=True,
+    )
 
     class Meta:
         verbose_name = _("партия строки чека")
         verbose_name_plural = _("партии строк чека")
+
+
+class ReturnedItemLot(models.Model):
+    """Из каких партий была ВОЗВРАЩЁННАЯ строка (Ф-2).
+
+    Возврат стирает `TransactionItemLot` — материал снова на полке. Но расчёт с
+    участниками на прошлую дату обязан помнить, что до возврата эта продажа
+    была. Отмена возврата записи удаляет: строка снова продана."""
+
+    item = models.ForeignKey(TransactionItem, on_delete=models.CASCADE, related_name="returned_lots")
+    roll = models.ForeignKey("warehouse.Roll", on_delete=models.CASCADE, related_name="returned_uses")
+    area = models.DecimalField(max_digits=16, decimal_places=6)
+
+    class Meta:
+        verbose_name = _("партия возвращённой строки")
+        verbose_name_plural = _("партии возвращённых строк")
 
 
 class IdempotencyRecord(models.Model):

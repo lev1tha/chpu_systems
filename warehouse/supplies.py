@@ -180,6 +180,13 @@ def move_supply_date(supply: Supply, day) -> None:
     движения оставались в старом — финотчёт и складской лист расходились на
     сумму накладной, партия стояла в очереди FIFO не по своей дате.
     """
+    if supply.is_cargo:
+        raise SupplyError(
+            "Дату карго не переносим: удалите его и добавьте заново нужной датой — "
+            "себестоимость партий пересчитается."
+        )
+    if supply.cargos.filter(received_on__lt=day).exists():
+        raise SupplyError("У накладной есть карго более ранней датой — сначала уберите его.")
     moment = _moment(day)
     supply.received_on = day
     supply.save(update_fields=["received_on"])
@@ -258,6 +265,12 @@ def supply_summary(supply: Supply) -> str:
     paid = supply.paid_total
     if paid:
         tail += f"; оплачено {paid.normalize():f}"
+    for cargo in supply.cargos.select_related("supplier"):
+        tail += f"; карго {cargo.total_cost.normalize():f} сом"
+        if cargo.supplier_id:
+            tail += f" ({cargo.supplier.name})"
+        if cargo.paid_total:
+            tail += f", оплачено {cargo.paid_total.normalize():f}"
     return tail
 
 
@@ -285,6 +298,10 @@ def unpost_supply(supply: Supply, *, user=None) -> None:
     # записью «Возврат поставщику» этой же накладной — это не «резали»: такая
     # запись уйдёт вместе с накладной, и снимаем с остатка только то, что ещё
     # лежит.
+    if supply.is_cargo:
+        from .cargo import release_cargo
+
+        release_cargo(supply, user=user)
     returned = {}
     for row in SupplierReturnLine.objects.filter(supply_line__supply=supply, ret__in_place=False):
         returned[row.supply_line_id] = returned.get(row.supply_line_id, Decimal("0")) + row.area
@@ -303,6 +320,11 @@ def unpost_supply(supply: Supply, *, user=None) -> None:
                 f"«{material.name}»: на складе осталось меньше, чем пришло по "
                 "накладной, — часть уже продали. Отменить нельзя."
             )
+
+    # Карго без своей накладной не бывает: уходит вместе с ней (D-219). После
+    # проверок выше — чтобы отказ назвал причину в товаре, а не в карго.
+    for cargo in supply.cargos.all():
+        unpost_supply(cargo, user=user)
 
     from finance import cash
 
@@ -374,6 +396,7 @@ def find_duplicate(*, supplier_id, number, received_on, total, exclude_id=None):
         received_on__gte=received_on - timedelta(days=DUPLICATE_DAYS),
         received_on__lte=received_on + timedelta(days=DUPLICATE_DAYS),
     )
+    qs = qs.filter(cargo_for__isnull=True)
     qs = qs.filter(supplier_id=supplier_id) if supplier_id else qs.filter(supplier__isnull=True)
     if exclude_id:
         qs = qs.exclude(pk=exclude_id)
@@ -394,7 +417,7 @@ def duplicate_map() -> dict:
     from django.db.models import Sum
 
     by_supplier: dict = {}
-    for row in Supply.objects.annotate(total=Sum("lines__cost")).values(
+    for row in Supply.objects.filter(cargo_for__isnull=True).annotate(total=Sum("lines__cost")).values(
         "id", "supplier_id", "number", "received_on", "total"
     ):
         by_supplier.setdefault(row["supplier_id"], []).append(

@@ -79,8 +79,9 @@ LABELS = {
 }
 
 
-def client_positions(days: list[date]) -> dict:
-    """{день: (долг клиентов, их деньги у нас)} на конец каждого дня."""
+def positions_by_group(days: list[date]) -> dict:
+    """{день: {группа: сальдо}}: группа — «c<клиент>», «r<чек без клиента>» или
+    «deleted»; плюс — должен он, минус — у нас лежат его деньги."""
     sold, returned, cash = once("client_ledger", _client_ledger)
     out = {}
     for day in days:
@@ -94,11 +95,19 @@ def client_positions(days: list[date]) -> dict:
         for group, paid_on, value in cash:
             if paid_on <= day:
                 position[group] -= value
-        out[day] = (
+        out[day] = position
+    return out
+
+
+def client_positions(days: list[date]) -> dict:
+    """{день: (долг клиентов, их деньги у нас)} на конец каждого дня."""
+    return {
+        day: (
             total(v for v in position.values() if v > 0),
             total(-v for v in position.values() if v < 0),
         )
-    return out
+        for day, position in positions_by_group(days).items()
+    }
 
 
 def _client_ledger():

@@ -195,7 +195,7 @@ def apply(material: Material, since, *, user=None) -> dict:
         item.save(update_fields=["cost_total", "roll"])
         TransactionItemLot.objects.filter(item=item, roll__material=material).delete()
         TransactionItemLot.objects.bulk_create(
-            TransactionItemLot(item=item, roll_id=pk, area=a) for pk, a in plan["new_alloc"][item.pk]
+            TransactionItemLot(item=item, roll_id=pk, area=a, cost=_money(rolls[pk].cost_of(a))) for pk, a in plan["new_alloc"][item.pk]
         )
         # Партии записи журнала этой продажи — туда же: по ним считается
         # остаток партии на прошлую дату (склад на дату, снимок месяца).

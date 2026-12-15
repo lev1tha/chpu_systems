@@ -88,6 +88,7 @@ from .serializers import (
     WasteSerializer,
     WriteOffSerializer,
 )
+from .stakes import set_stakes
 from .stock import apply_stock_change
 
 
@@ -192,6 +193,56 @@ class MaterialViewSet(viewsets.ModelViewSet):
         elif form in (Material.IntakeForm.SHEET, Material.IntakeForm.ROLL):
             qs = qs.filter(is_roll_material=True, intake_form=form)
         return qs
+
+    @action(detail=True, methods=["get"], permission_classes=[SeesMoney])
+    def lots(self, request, pk=None):
+        """GET /materials/<id>/lots/ — партии материала: почём пришла, сколько
+        карго, что осталось и чьи деньги. Видно, что себестоимость плавает (Ф-3)."""
+        from finance.reports.investors import line_weights
+
+        from .supplier_returns import line_unit
+
+        material = get_object_or_404(Material, pk=pk)
+        rows, first = [], True
+        for roll in material.rolls.select_related("supply_line__supply__supplier", "material").order_by(
+            "received_at", "pk"
+        ):
+            line = getattr(roll, "supply_line", None)
+            if line is not None:
+                unit, per_unit, units = line_unit(line)
+            elif roll.form == Roll.Form.SHEET and roll.width and roll.height and roll.sheet_count:
+                unit, per_unit, units = "лист", roll.width * roll.height, roll.sheet_count
+            elif roll.form == Roll.Form.ROLL and roll.width:
+                unit, per_unit, units = "м", roll.width, roll.metres_initial
+            else:
+                unit = "кв.м" if material.is_roll_material else material.get_unit_display()
+                per_unit, units = None, roll.initial_area
+            per = (lambda v, n=units: (v / n).quantize(Decimal("0.01")) if n else Decimal("0"))
+            left = (roll.remaining_area / per_unit if per_unit else roll.remaining_area).quantize(Decimal("0.01"))
+            if roll.remaining_area <= 0:
+                state = "SOLD"
+            else:
+                state, first = ("SELLING" if first else "QUEUE"), False
+            owners = []
+            if line is not None:
+                people = {s.participant_id: s.participant for s in line.supply.stakes.select_related("participant")}
+                owners = [
+                    {"participant": pid, "name": people[pid].name, "is_owner": people[pid].is_owner,
+                     "percent": (w * 100).quantize(Decimal("0.1"))}
+                    for pid, w in line_weights(line.supply).get(line.pk, {}).items()
+                ]
+            rows.append({
+                "id": roll.pk, "code": roll.code, "label": roll.dimensions_label,
+                "received_on": timezone.localtime(roll.received_at).date(),
+                "supply": line.supply_id if line else None,
+                "supply_number": (line.supply.number or f"#{line.supply_id}") if line else "",
+                "supplier": line.supply.supplier.name if line and line.supply.supplier_id else "",
+                "unit": unit, "units": units, "left": left,
+                "purchase_unit": per(roll.purchase_cost), "cargo_unit": per(roll.cargo_cost),
+                "full_unit": per(roll.full_cost), "cargo_cost": roll.cargo_cost, "full_cost": roll.full_cost,
+                "left_value": roll.shelf_value(roll.remaining_area), "state": state, "owners": owners,
+            })
+        return Response({"material": material.pk, "name": material.name, "lots": rows})
 
     def list(self, request, *args, **kwargs):
         """Список; `?export=csv` — каталог с остатками и ценами файлом для
@@ -1472,6 +1523,37 @@ def _payment_text(p: SupplierPayment) -> str:
     return f"{p.get_kind_display().lower()} {p.amount} сом{cur}, {p.get_account_display() or '—'}, {p.paid_on:%d.%m.%Y}, {who}, {where}"
 
 
+def _post_cargo_from(supply, data, user, default_day=None):
+    """Карго из тела запроса — при создании накладной и отдельной кнопкой."""
+    from .cargo import post_cargo
+
+    if not isinstance(data, dict) and not hasattr(data, "get"):
+        raise SupplyError("Некорректные данные карго.")
+    day = _parse_day(data.get("received_on"))
+    if day is False:
+        raise SupplyError("Некорректная дата карго.")
+    carrier = None
+    if data.get("supplier") not in (None, ""):
+        carrier = Supplier.objects.filter(pk=data["supplier"]).first()
+        if carrier is None:
+            raise SupplyError("Перевозчик не найден.")
+    cargo = post_cargo(
+        supply, amount=data.get("amount"), supplier=carrier, basis=data.get("basis") or "",
+        received_on=day or default_day, number=str(data.get("number") or ""),
+        currency=data.get("currency") or "KGS", rate=data.get("rate"),
+        paid_account=data.get("paid_account") or "", paid_amount=data.get("paid_amount"),
+        note=str(data.get("note") or ""), user=user,
+    )
+    late = sum((s.to_cogs for s in cargo.cargo_shares.all()), Decimal("0"))
+    AuditLog.record(
+        user,
+        f"Карго к накладной {supply.number or f'#{supply.pk}'}: {cargo.cargo_amount} сом"
+        + (f", {carrier.name}" if carrier else "")
+        + (f"; на уже проданное пришлось {late} сом" if late else ""),
+    )
+    return cargo
+
+
 class SupplyViewSet(viewsets.ModelViewSet):
     """Приходные накладные — поставка целиком, одним документом.
 
@@ -1493,8 +1575,17 @@ class SupplyViewSet(viewsets.ModelViewSet):
                 "lines__material", "lines__roll", "payments__supplier", "payments__supply",
                 "payments__offsets",
                 "returns__lines",
+                "stakes__participant", "cargos__supplier", "cargos__payments", "cargos__returns",
+                "cargos__lines", "cargos__cargo_shares",
             )
         )
+        # Карго — внутри своей накладной; отдельной строкой — только там, где
+        # его платят (`?unpaid=1`) или просят явно (`?cargo=1`).
+        if (
+            getattr(self, "action", None) == "list" and self.request.query_params.get("unpaid") != "1"
+            and self.request.query_params.get("cargo") != "1"
+        ):
+            qs = qs.filter(cargo_for__isnull=True)
         d_from = self.request.query_params.get("date_from")
         d_to = self.request.query_params.get("date_to")
         if d_from:
@@ -1538,6 +1629,12 @@ class SupplyViewSet(viewsets.ModelViewSet):
                     {"detail": "Оплату поставщику проводит администратор."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+        # Карго и доли участников — деньги, их вносит администратор.
+        cargo, stakes = request.data.get("cargo"), request.data.get("stakes")
+        if (cargo or stakes) and not request.user.is_admin_role:
+            return Response(
+                {"detail": "Карго и доли участников вносит администратор."}, status=status.HTTP_403_FORBIDDEN,
+            )
         # Приход двигает закуп месяца — в закрытый период его не заводим.
         ensure_open(serializer.validated_data.get("received_on"), "Провести накладную этой датой")
         lines = serializer.validated_data.pop("lines", [])
@@ -1578,6 +1675,15 @@ class SupplyViewSet(viewsets.ModelViewSet):
                     **serializer.validated_data, created_by=request.user
                 )
                 post_supply(supply, lines, user=request.user)
+                if cargo:
+                    _post_cargo_from(supply, cargo, request.user, default_day=supply.received_on)
+                if stakes:
+                    set_stakes(supply, stakes, user=request.user)
+                # Приход по счёту на оплату: связать и зачесть его оплату (D-220).
+                if request.data.get("invoice") not in (None, ""):
+                    from .invoices import settle_invoice
+
+                    settle_invoice(request.data["invoice"], supply, user=request.user)
         except SupplyError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         supply = self.get_queryset().get(pk=supply.pk)
@@ -1722,6 +1828,47 @@ class SupplyViewSet(viewsets.ModelViewSet):
             f"долг остался {left} сом",
         )
         return Response(self.get_serializer(self.get_queryset().get(pk=supply.pk)).data)
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdmin])
+    def cargo(self, request, pk=None):
+        """POST /supplies/<id>/cargo/ {amount, supplier?, basis?, received_on?, currency?,
+        rate?, paid_account?, paid_amount?, number?, note?} — карго к уже
+        проведённой накладной. Удаляют карго как накладную: DELETE /supplies/<id карго>/."""
+        supply = self.get_object()
+        try:
+            _post_cargo_from(supply, request.data, request.user)
+        except SupplyError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(self.get_queryset().get(pk=supply.pk)).data,
+                        status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get", "post"], permission_classes=[IsAdmin])
+    def stakes(self, request, pk=None):
+        """GET — расчёт по накладной с участниками; POST {stakes: [...]} —
+        записать, чьи деньги в ней."""
+        supply = self.get_object()
+        if request.method == "POST":
+            try:
+                set_stakes(supply, request.data.get("stakes") or [], user=request.user)
+            except (SupplyError, ValueError, TypeError) as exc:
+                text = str(exc) if isinstance(exc, SupplyError) else "Некорректные доли."
+                return Response({"detail": text}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(self.get_serializer(self.get_queryset().get(pk=supply.pk)).data)
+        from finance.reports.investors import investor_totals, settlements
+
+        found = next((s for s in settlements() if s["supply"].pk == supply.pk), None)
+        if found is None:
+            return Response({"participants": []})
+        left = {t["participant"].pk: t["left"] for t in investor_totals()}
+        return Response({
+            **{k: v for k, v in found.items() if k not in ("supply", "participants")},
+            "participants": [
+                {**{k: v for k, v in r.items() if k != "participant"}, "participant": r["participant"].pk,
+                 "name": r["participant"].name, "is_owner": r["participant"].is_owner,
+                 "left_total": left.get(r["participant"].pk)}
+                for r in found["participants"]
+            ],
+        })
 
     @action(detail=True, methods=["post"], url_path="return", permission_classes=[IsAdmin])
     def return_goods(self, request, pk=None):

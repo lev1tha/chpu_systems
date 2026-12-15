@@ -54,6 +54,10 @@ class Command(BaseCommand):
             raise CommandError(f"Партии №{options['roll_id']} нет.")
 
         material = roll.material
+        if roll.cargo_cost:
+            raise CommandError(
+                f"К партии №{roll.id} добавлено карго — сначала удалите его в накладной."
+            )
         if roll.stocktakes.exists():
             raise CommandError(
                 f"По партии №{roll.id} есть акт промера — сначала разберитесь с ним."

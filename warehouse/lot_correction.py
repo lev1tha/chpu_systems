@@ -373,11 +373,13 @@ def _plan(*, roll: Roll | None, line: SupplyLine | None, data) -> dict:
         shape = _new_lot_shape(roll, data, used)
         area1 = Decimal(shape["area"]).quantize(AREA)
         cps0 = roll.cost_per_sqm
+        cargo = roll.cargo_cost or Decimal("0")
         since = roll.received_at
         purchase_day = supply.received_on if supply else _local(roll.received_at)
     else:
         area0 = line.quantity
         cost0 = line.cost
+        cargo = Decimal("0")
         used = Decimal("0")
         quantity = _given(data, "quantity")
         if quantity is not None and quantity <= 0:
@@ -398,7 +400,9 @@ def _plan(*, roll: Roll | None, line: SupplyLine | None, data) -> dict:
         cost1 = _money(cost0 * area1 / area0) if area0 and area1 != area0 else cost0
     else:
         cost1 = _money(cost)
-    cps1 = (cost1 / area1).quantize(CENT) if area1 else Decimal("0")
+    # Карго партии остаётся прежним: правят цену поставщика или количество, а
+    # себестоимость единицы — вместе с карго (Ф-3).
+    cps1 = ((cost1 + cargo) / area1).quantize(CENT) if area1 else Decimal("0")
     qty_delta = area1 - area0
 
     unit = _unit_label(roll, material)
@@ -434,8 +438,8 @@ def _plan(*, roll: Roll | None, line: SupplyLine | None, data) -> dict:
         since = timezone.make_aware(datetime.combine(purchase_day, time.min))
     changes, legacy, recorded_area, inferred_area = _sold_lines(
         roll, material, since, cps0, cps1, used,
-        u0=(cost0 / area0) if area0 else Decimal("0"),
-        u1=(cost1 / area1) if area1 else Decimal("0"),
+        u0=((cost0 + cargo) / area0) if area0 else Decimal("0"),
+        u1=((cost1 + cargo) / area1) if area1 else Decimal("0"),
     )
     # Возвращено поставщику датой возврата (D-171, RU-N23): ушло из партии, но
     # это не «мимо продаж» — возврат пересчитывается по новой цене вместе с
@@ -736,6 +740,14 @@ def apply(*, roll=None, line=None, data, user=None) -> dict:
         item.save(update_fields=["cost_total"])
 
     if roll is not None:
+        from sales.models import TransactionItemLot
+
+        cargo = roll.cargo_cost or Decimal("0")
+        u0 = (before["purchase_cost"] + cargo) / before["quantity"] if before["quantity"] else Decimal("0")
+        u1 = (after["purchase_cost"] + cargo) / after["quantity"] if after["quantity"] else Decimal("0")
+        for use in TransactionItemLot.objects.filter(roll=roll, cost__isnull=False):
+            use.cost += _money(use.area * u1) - _money(use.area * u0)
+            use.save(update_fields=["cost"])
         roll.initial_area = after["quantity"]
         roll.remaining_area = roll.remaining_area + qty_delta
         roll.purchase_cost = after["purchase_cost"]

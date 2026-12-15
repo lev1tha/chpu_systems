@@ -26,7 +26,7 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from .models import InventoryLog, InventoryLogLot, Material, StockSnapshot, StockSnapshotLine
+from .models import CargoShare, InventoryLog, InventoryLogLot, Material, StockSnapshot, StockSnapshotLine
 
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
@@ -117,13 +117,23 @@ def _rows(day) -> list[dict]:
     else:
         qty, moves = None, {}
         materials = Material.objects.filter(quantity__gt=0)
+    # Карго, пришедшее ПОСЛЕ этого дня, в тот день в цене партий ещё не было (Ф-3).
+    later_cargo = defaultdict(lambda: ZERO)
+    if past:
+        for row in (
+            CargoShare.objects.filter(cargo__received_on__gt=day).values("roll_id").annotate(v=Sum("amount"))
+        ):
+            later_cargo[row["roll_id"]] = row["v"] or ZERO
     out = []
     for m in materials.prefetch_related("rolls").order_by("name"):
         at = qty.get(m.pk, ZERO) if past else (m.quantity or ZERO)
         if at <= 0:
             continue
         lots, tail = lots_at(m, day, at, moves)
-        raw = [(r, a, r.cost_of(a)) for r, a in lots if a > 0]
+        raw = [
+            (r, a, r.cost_of(a) - (later_cargo[r.pk] * a / r.initial_area if r.pk in later_cargo else ZERO))
+            for r, a in lots if a > 0
+        ]
         if tail > 0:
             raw.append((None, tail, tail * (m.purchase_price or ZERO)))
         value = sum((v for *_x, v in raw), ZERO).quantize(CENT)

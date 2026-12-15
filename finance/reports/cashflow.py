@@ -39,7 +39,8 @@ LINE_ORDER = {
     "clients": 10, "unpay": 15, "refunds": 20, "suppliers": 30,
     "interest_paid": 70, "tax_paid": 75, "cash_count": 80,
     "payroll": 46, "expense_manual": 90, "salary_manual": 91, "other": 95,
-    "owner_in": 10, "owner_out": 20, "loan_in": 30, "loan_out": 40,
+    "owner_in": 10, "owner_out": 20, "dividends": 25, "loan_in": 30, "loan_out": 40,
+    "investor_in": 50, "investor_out": 55,
     "transfer": 10, "opening": 20,
 }
 BLOCK_ORDER = {

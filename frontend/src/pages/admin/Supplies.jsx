@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 
 import api from "../../api/api.js";
 import { apiError } from "../../api/errors.js";
@@ -18,6 +19,11 @@ import SuppliersPanel from "../../components/SuppliersPanel.jsx";
 import { downloadFile } from "../../utils/download.js";
 import { formatDate, formatMoney, formatNumber } from "../../utils/format.js";
 import { looksLikeTable, money2, parseNumber, parseTable } from "../../utils/pasteTable.js";
+import CargoFields, { cargoPayload, emptyCargo } from "../../components/supply/CargoFields.jsx";
+import InvoicesPanel from "../../components/supply/Invoices.jsx";
+import StakesEditor, { stakesPayload, stakesProblem } from "../../components/supply/StakesEditor.jsx";
+import SupplyMoney from "../../components/supply/SupplyMoney.jsx";
+import { Segmented } from "../../components/finance/common.jsx";
 import Tabs from "../../components/Tabs.jsx";
 import Field, { focusFirstInvalid } from "../../components/Field.jsx";
 
@@ -50,11 +56,15 @@ export default function Supplies({ embedded = false }) {
   const { t } = useTranslation();
   const { toast, confirm } = useUI();
   const { isAdmin, seesMoney } = useAuth();
+  const [params] = useSearchParams();
+  // «?supplier=3» — карточка поставщика из детализации «Финансов».
+  const supplierId = params.get("supplier");
   const [rows, setRows] = useState([]);
   // Второй раздел экрана — ОТХОД (брак): те же мерки, что у прихода, но в
   // минус. Стоит рядом с приёмкой, потому что брак видит тот, кто принимает
   // товар и стоит у станка, — складовщик.
-  const [section, setSection] = useState("intake");
+  const [section, setSection] = useState(() => (supplierId ? "suppliers" : "invoices"));
+  const [invoicesKey, setInvoicesKey] = useState(0);
   const [waste, setWaste] = useState([]);
   const [wasteOpen, setWasteOpen] = useState(false);
   const [suppliers, setSuppliers] = useState([]);
@@ -110,13 +120,27 @@ export default function Supplies({ embedded = false }) {
   );
 
   // --- новая накладная ----------------------------------------------------
-  function startDraft() {
+  // mode: "supply" — приход, "invoice" — счёт на оплату (товара ещё нет).
+  // `invoice` — счёт, который правят или по которому принимают товар.
+  function openInvoice(inv, mode) {
+    setShowProblems(false);
     setDraft({
+      ...inv.form, mode, invoice: { id: inv.id, label: inv.label, paid: Number(inv.paid) },
+      received_on: mode === "invoice" ? inv.issued_on : today(), pay: null, paid_amount: "", more: false,
+    });
+  }
+  function startDraft(mode = "supply") {
+    setShowProblems(false);
+    setDraft({
+      mode, invoice: null,
       number: "", supplier: "", received_on: today(), stated_total: "",
       // Счёт по умолчанию — наличные: сервер не принимает оплату без счёта
       // (она не попадала в кассу), а «забыл выбрать» хуже, чем лишний щелчок.
       paid_amount: "", paid_account: "CASH", note: "",
       currency: "KGS", rate: "", is_opening: false,
+      cargo: null, stakes: null,
+      // Не вписано — в долг поставщику. «FULL» — вся сумма, «PART» — часть.
+      pay: null, more: false,
       lines: [{ ...EMPTY_LINE }],
     });
   }
@@ -132,7 +156,19 @@ export default function Supplies({ embedded = false }) {
     setDraft((d) => ({ ...d, lines: [...d.lines, { ...EMPTY_LINE }] }));
   }
   function dropLine(i) {
-    setDraft((d) => ({ ...d, lines: d.lines.filter((_, idx) => idx !== i) }));
+    setDraft((d) => ({
+      ...d,
+      lines: d.lines.filter((_, idx) => idx !== i),
+      // Свои доли привязаны к номеру строки: строка ушла — номера ниже сдвинулись.
+      ...(d.stakes ? {
+        stakes: {
+          ...d.stakes,
+          lines: Object.fromEntries(Object.entries(d.stakes.lines)
+            .filter(([k]) => Number(k) !== i)
+            .map(([k, v]) => [Number(k) > i ? String(Number(k) - 1) : k, v])),
+        },
+      } : {}),
+    }));
   }
   // Материал сам подсказывает форму прихода: акрил листами, плёнка рулоном,
   // крепёж количеством. Складовщик её меняет только когда привезли иначе.
@@ -173,6 +209,7 @@ export default function Supplies({ embedded = false }) {
   const lineProblem = (l) => {
     if (!started(l)) return null;
     if (!l.material) return t("supplies.lineNeedsMaterial");
+    if (!(lineQuantity(l, matById[String(l.material)]) > 0)) return t("supplies.lineNeedsQty");
     if (l.cost === "" || Number.isNaN(Number(l.cost)) || Number(l.cost) < 0) return t("supplies.lineNeedsCost");
     return null;
   };
@@ -180,11 +217,26 @@ export default function Supplies({ embedded = false }) {
     .map((l, i) => ({ i, text: lineProblem(l) }))
     .filter((x) => x.text);
   const filled = (draft?.lines || []).filter((l) => started(l) && !lineProblem(l));
+  // «Карго» и «чьи деньги» — суммы в сомах; накладная в валюте приводится по
+  // курсу. Карго делит сервер, здесь — прикидка тем же правилом «по сумме».
+  const draftRate = foreign ? Number(draft?.rate) || 0 : 1;
   const draftTotal = filled.reduce((s, l) => s + Number(l.cost || 0), 0);
   const stated = draft?.stated_total === "" ? null : Number(draft?.stated_total);
   const diff = stated == null ? 0 : stated - draftTotal;
 
   const ratePositive = Number(draft?.rate) > 0;
+  const cargoSom = draft?.cargo && !draft.is_opening
+    ? (Number(draft.cargo.amount) || 0) * (draft.cargo.currency === "KGS" ? 1 : Number(draft.cargo.rate) || 0) : 0;
+  const goodsSom = draftTotal * draftRate;
+  // Построчно, как считает сервер: иначе «вся сумма» в валюте разойдётся на тыйын.
+  const isInvoice = draft?.mode === "invoice";
+  const prepaid = draft?.mode === "supply" && draft.invoice ? draft.invoice.paid : 0;
+  const payFull = Math.max(0, filled.reduce((s, l) => s + money2(Number(l.cost) * draftRate), 0) - prepaid);
+  const landedLines = filled.map((l) => ({
+    key: String(draft.lines.indexOf(l)),
+    label: matById[String(l.material)]?.name || "",
+    cost: Number(l.cost) * draftRate * (goodsSom > 0 ? 1 + cargoSom / goodsSom : 1),
+  }));
 
   async function save(force = false) {
     // Ошибки строк уже видны под полями; здесь — фокус на первое неверное.
@@ -197,13 +249,34 @@ export default function Supplies({ embedded = false }) {
       toast(t("supplies.needLines"), "error");
       return;
     }
+    if (isInvoice && !draft.supplier) {
+      toast(t("bills.needSupplier"), "error");
+      return;
+    }
     if (foreign && !ratePositive) {
+      setShowProblems(true);
       toast(t("supplies.rateNeeded", { cur: draft.currency }), "error");
       return;
     }
+    if (cargoSom > 0 && draft.cargo.currency !== "KGS" && !(Number(draft.cargo.rate) > 0)) {
+      toast(t("supplies.rateNeeded", { cur: draft.cargo.currency }), "error");
+      return;
+    }
+    const stakesBad = draft.is_opening ? null : stakesProblem(draft.stakes, goodsSom + cargoSom, landedLines);
+    if (stakesBad) {
+      toast(t(stakesBad), "error");
+      return;
+    }
+    let stakesList = [];
     setBusy(true);
     try {
-      const paid = draft.is_opening ? 0 : Number(draft.paid_amount) || 0;
+      if (draft.stakes && !draft.is_opening) {
+        const { data: people } = await api.get("/finance/participants/");
+        const order = filled.map((l) => String(draft.lines.indexOf(l)));
+        stakesList = stakesPayload(draft.stakes, people.find((p) => p.is_owner)?.id, (key) => ({ line_index: order.indexOf(key) }),
+          goodsSom + cargoSom, landedLines);
+      }
+      const paid = draft.is_opening || !draft.pay ? 0 : draft.pay === "FULL" ? money2(payFull) : Number(draft.paid_amount) || 0;
       const payload = {
         number: draft.number,
         supplier: draft.supplier || null,
@@ -217,6 +290,8 @@ export default function Supplies({ embedded = false }) {
         currency: draft.currency,
         ...(foreign ? { rate: Number(draft.rate) } : {}),
         ...(force === true ? { force: true } : {}),
+        ...(cargoSom > 0 ? { cargo: cargoPayload(draft.cargo) } : {}),
+        ...(stakesList.length ? { stakes: stakesList } : {}),
         lines: filled.map((l) => ({
           material: Number(l.material),
           form: l.form,
@@ -230,11 +305,24 @@ export default function Supplies({ embedded = false }) {
           code: l.code,
         })),
       };
+      if (isInvoice) {
+        const { paid_amount, paid_account, is_opening, received_on, stated_total, ...body } = payload;
+        const form = { ...draft };
+        ["mode", "invoice", "pay", "paid_amount"].forEach((k) => delete form[k]);
+        const send = { body, form, issued_on: received_on, ...(paid > 0 ? { pay: { amount: paid, account: paid_account } } : {}) };
+        await (draft.invoice ? api.put(`/warehouse/purchase-invoices/${draft.invoice.id}/`, send) : api.post("/warehouse/purchase-invoices/", send));
+        setDraft(null);
+        setInvoicesKey((n) => n + 1);
+        toast(t("bills.saved"));
+        return;
+      }
+      if (draft.invoice) payload.invoice = draft.invoice.id;
       const { data: posted } = await api.post("/warehouse/supplies/", payload);
       // Лист не того размера, что в карточке (F7), — сказать сразу, пока
       // пачка ещё у ворот: продаётся лист по площади из карточки.
       (posted?.warnings || []).forEach((w) => toast(w.message, "error"));
       setDraft(null);
+      setInvoicesKey((n) => n + 1);
       load();
       toast(t("supplies.posted"));
     } catch (e) {
@@ -325,7 +413,9 @@ export default function Supplies({ embedded = false }) {
   }
 
   async function cancelSupply(row) {
-    if (!(await confirm(t("supplies.cancelConfirm", { n: row.number || `#${row.id}` })))) return;
+    const text = [t("supplies.cancelConfirm", { n: row.number || `#${row.id}` }),
+      row.cargos?.length ? t("supplies.cancelWithCargo", { sum: som(row.cargo_total) }) : ""].filter(Boolean).join(" ");
+    if (!(await confirm(text))) return;
     try {
       await api.delete(`/warehouse/supplies/${row.id}/`);
       setOpen(null);
@@ -427,6 +517,7 @@ export default function Supplies({ embedded = false }) {
   const totalDebt = rows.reduce((s, r) => s + Number(r.debt || 0), 0);
   // Карточку поставщика (сальдо, платежи) видит тот, кому открыты деньги.
   const sections = [
+    { key: "invoices", label: t("bills.tab") },
     { key: "intake", label: t("waste.tabIntake") },
     { key: "waste", label: t("waste.tabWaste") },
     ...(seesMoney ? [{ key: "suppliers", label: t("suppliers.tab") }] : []),
@@ -478,6 +569,11 @@ export default function Supplies({ embedded = false }) {
         tabs={sections}
       />
 
+      {section === "invoices" && (
+        <InvoicesPanel isAdmin={isAdmin} reloadKey={invoicesKey} onNew={() => startDraft("invoice")} onChanged={load}
+          onEdit={(inv) => openInvoice(inv, "invoice")} onReceive={(inv) => openInvoice(inv, "supply")} />
+      )}
+
       {section === "intake" && (
         <>
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
@@ -493,7 +589,7 @@ export default function Supplies({ embedded = false }) {
               >
                 {t("stock2.toExcel")}
               </button>
-              <button onClick={startDraft}>+ {t("supplies.newDoc")}</button>
+              <button onClick={() => startDraft()}>+ {t("supplies.newNoInvoice")}</button>
             </div>
           </div>
 
@@ -560,6 +656,7 @@ export default function Supplies({ embedded = false }) {
       {section === "suppliers" && seesMoney && (
         <SuppliersPanel
           canWrite={isAdmin}
+          openId={supplierId}
           onOpenSupply={(id) => {
             api.get(`/warehouse/supplies/${id}/`).then((r) => setOpen(r.data)).catch(() => {});
           }}
@@ -746,6 +843,9 @@ export default function Supplies({ embedded = false }) {
           </table>
           </div>
           {isAdmin && !open.is_opening && (
+            <SupplyMoney supply={open} readOnly={false} onChanged={(s) => { setOpen(s); load(); }} />
+          )}
+          {isAdmin && !open.is_opening && (
             <>
               <h3 style={{ margin: "16px 0 6px" }}>{t("supplies.paymentsTitle")}</h3>
               {Number(open.paid_amount) > 0 && (
@@ -860,27 +960,23 @@ export default function Supplies({ embedded = false }) {
       {/* --- Новая накладная --- */}
       {draft && (
         <Modal
-          wide
-          title={t("supplies.newDoc")}
+          wide="mid"
+          title={isInvoice ? (draft.invoice ? t("bills.n", { n: draft.invoice.label }) : t("bills.doc"))
+            : draft.invoice ? t("bills.receiveTitle", { n: draft.invoice.label }) : t("supplies.newDoc")}
           onClose={() => setDraft(null)}
           footer={
-            <>
-              <button className="secondary" onClick={() => setDraft(null)}>{t("common.cancel")}</button>
-              <button onClick={() => save()} disabled={busy || !filled.length || problems.length > 0}>
-                {busy ? t("common.loading") : t("supplies.post", { n: filled.length })}
-              </button>
-            </>
+            <button className="op-save" onClick={() => save()} disabled={busy}>
+              {busy ? t("common.loading") : draftTotal > 0
+                ? t(isInvoice ? "bills.saveSum" : "supplies.postSum", { sum: foreign ? `${formatNumber(draftTotal, { max: 2 })} ${draft.currency}` : som(draftTotal) })
+                : t(isInvoice ? "bills.savePlain" : "supplies.postPlain")}
+            </button>
           }
         >
-          <div className="row">
-            <Field className="grow" style={{ margin: 0 }} label={t("supplies.number")}>
-              <input
-                value={draft.number}
-                onChange={(e) => setField("number")(e.target.value)}
-                placeholder={t("supplies.numberPh")}
-              />
-            </Field>
-            <div className="field grow" style={{ margin: 0 }}>
+          {draft.invoice && !isInvoice && (
+            <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>{[t("bills.receiveHint"), prepaid > 0 ? t("bills.prepaid", { sum: som(prepaid) }) : ""].filter(Boolean).join(" ")}</p>
+          )}
+          <div className="sup-head">
+            <div className="field">
               <label>{t("supplies.supplier")}</label>
               <RefSelect
                 value={draft.supplier}
@@ -890,240 +986,211 @@ export default function Supplies({ embedded = false }) {
                 onChange={(v) => setField("supplier")(v ? Number(v) : "")}
               />
             </div>
-            <Field style={{ margin: 0, width: 170 }} label={t("supplies.date")}>
-              <input type="date" value={draft.received_on} onChange={(e) => setField("received_on")(e.target.value)} />
+            <Field label={t("supplies.number")}>
+              <input value={draft.number} placeholder={t("supplies.asOnPaper")} onChange={(e) => setField("number")(e.target.value)} />
             </Field>
           </div>
 
-          {isAdmin && (
-            <div className="row" style={{ marginTop: 10, gap: 14, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <Field style={{ margin: 0, width: 120 }} label={t("supplies.currency")}>
-                <select
-                  value={draft.currency}
-                  disabled={draft.is_opening}
-                  onChange={(e) => setDraft((d) => ({ ...d, currency: e.target.value, rate: e.target.value === "KGS" ? "" : d.rate }))}
-                >
-                  {["KGS", "USD", "EUR", "RUB", "CNY", "KZT"].map((c) => (
-                    <option key={c} value={c}>{c === "KGS" ? t("supplies.currencySom") : c}</option>
-                  ))}
-                </select>
-              </Field>
-              {foreign && (
-                <Field
-                  style={{ margin: 0, width: 190 }}
-                  label={t("supplies.rate", { cur: draft.currency })}
-                  error={showProblems && !ratePositive ? t("supplies.rateNeeded", { cur: draft.currency }) : undefined}
-                >
-                  <input
-                    type="number" step="any" inputMode="decimal" value={draft.rate}
-                    onChange={(e) => setField("rate")(e.target.value)}
-                  />
-                </Field>
-              )}
-              <label className="row" style={{ margin: 0, gap: 6, alignItems: "center", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={draft.is_opening}
-                  onChange={(e) => setDraft((d) => ({
-                    ...d, is_opening: e.target.checked,
-                    ...(e.target.checked ? { currency: "KGS", rate: "", paid_amount: "" } : {}),
-                  }))}
-                />
-                <span>{t("supplies.openingMode")}</span>
-              </label>
+          {/* Строка — материал, сколько, сумма. Размер берётся из карточки
+              материала и открывается по нажатию. Блок из Excel (Ctrl+V) в любое
+              поле раскладывается по строкам. */}
+          <div className="sup-lines" onPaste={onGridPaste}>
+            <div className="sup-line sup-cap" aria-hidden="true">
+              <span>{t("checkout.material")}</span><span>{t("supplies.howMany")}</span>
+              <span>{foreign ? `${t("supplies.sumShort")}, ${draft.currency}` : t("supplies.sumShort")}</span><span />
             </div>
-          )}
-          {draft.is_opening && (
-            <p className="callout" style={{ margin: "10px 0 0" }}>{t("supplies.openingModeHint")}</p>
-          )}
-          {foreign && (
-            <p className="muted" style={{ fontSize: 12, margin: "8px 0 0" }}>
-              {t("supplies.foreignHint", { cur: draft.currency })}
-            </p>
-          )}
-
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center", margin: "14px 0 0" }}>
-            <span className="muted" style={{ fontSize: 12 }}>{t("supplies.pasteHint")}</span>
-            <button type="button" className="secondary row-btn" onClick={() => setPasteOpen(true)}>
-              {t("supplies.pasteBtn")}
-            </button>
+            {draft.lines.map((l, i) => {
+              const m = matById[String(l.material)];
+              const qty = lineQuantity(l, m);
+              const byQty = !m || !m.is_roll_material || l.form === "QTY";
+              const [key, unit] = byQty ? ["quantity", m ? t(`unit.${m.unit}`) : ""]
+                : l.form === "ROLL" ? ["length", t("supplies.unitM")] : ["sheet_count", t("supplies.unitSheets")];
+              const noSize = !byQty && (!(Number(l.width) > 0) || (l.form === "SHEET" && !(Number(l.height) > 0)));
+              const sizes = m && (l.open || noSize);
+              const problem = showProblems ? lineProblem(l) : null;
+              const size = byQty ? "" : l.form === "ROLL" ? t("supplies.rollW", { w: formatNumber(l.width, { max: 3 }) })
+                : `${formatNumber(l.width, { max: 3 })} × ${formatNumber(l.height, { max: 3 })} ${t("supplies.unitM")}`;
+              return (
+                <div className="sup-item" key={i}>
+                  <div className="sup-line">
+                    <select
+                      aria-label={`${t("checkout.material")} ${i + 1}`}
+                      aria-invalid={problem && !l.material ? true : undefined}
+                      value={l.material}
+                      onChange={(e) => pickMaterial(i, e.target.value)}
+                    >
+                      <option value="">{t("supplies.pickMaterial")}</option>
+                      {materials.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
+                    <label className="stake-unit">
+                      <input
+                        type="number" step="any" inputMode="decimal" placeholder="0"
+                        aria-label={`${t("supplies.howMany")} ${i + 1}`}
+                        aria-invalid={problem && l.material && !(qty > 0) ? true : undefined}
+                        value={l[key]} onChange={(e) => setLine(i, { [key]: e.target.value })}
+                      />
+                      <span>{unit}</span>
+                    </label>
+                    <label className="stake-unit">
+                      <input
+                        type="number" step="any" inputMode="decimal" placeholder="0"
+                        aria-label={`${t("supplies.lineCost")} ${i + 1}`}
+                        aria-invalid={problem && l.material && qty > 0 ? true : undefined}
+                        value={l.cost} onChange={(e) => setLine(i, { cost: e.target.value })}
+                      />
+                      <span>{foreign ? draft.currency : t("supplies.currencySom")}</span>
+                    </label>
+                    {draft.lines.length > 1 ? (
+                      <button type="button" className="ghost" onClick={() => dropLine(i)} aria-label={t("common.delete")}><Icon name="x" size={16} /></button>
+                    ) : <span />}
+                  </div>
+                  {m && !sizes && (
+                    <button type="button" className="ghost sup-size" onClick={() => setLine(i, { open: true })}>
+                      {[size, qty > 0 && !byQty ? `${q2(qty)} ${t("unit.SQM")}` : "", l.code].filter(Boolean).join(" · ") || t("supplies.lineMore")}
+                      {size ? <u>{t("supplies.change")}</u> : null}
+                    </button>
+                  )}
+                  {sizes && (
+                    <div className="sup-sizes">
+                      {m.is_roll_material && (
+                        <Field label={t("supply.form")}>
+                          <select value={l.form} onChange={(e) => pickForm(i, e.target.value)}>
+                            <option value="SHEET">{t("supply.formSheet")}</option>
+                            <option value="ROLL">{t("supply.formRoll")}</option>
+                            <option value="QTY">{t("supply.formQty")}</option>
+                          </select>
+                        </Field>
+                      )}
+                      {!byQty && (
+                        <Field label={t("supply.width")}>
+                          <input type="number" step="any" inputMode="decimal" value={l.width} onChange={(e) => setLine(i, { width: e.target.value, open: true })} />
+                        </Field>
+                      )}
+                      {!byQty && l.form === "SHEET" && (
+                        <Field label={t("supply.height")}>
+                          <input type="number" step="any" inputMode="decimal" value={l.height} onChange={(e) => setLine(i, { height: e.target.value, open: true })} />
+                        </Field>
+                      )}
+                      <Field label={t("supply.rollCode")}>
+                        <input value={l.code} placeholder={t("fin3.optional")} onChange={(e) => setLine(i, { code: e.target.value })} />
+                      </Field>
+                    </div>
+                  )}
+                  {widthDiffers(l, m) && <p className="field-error">{t("supplies.widthDiffers", { width: m.roll_width })}</p>}
+                  {problem && <p className="field-error" role="alert">{problem}</p>}
+                </div>
+              );
+            })}
+            <div className="sup-add">
+              <button type="button" className="ghost fin-more" onClick={addLine}>+ {t("supplies.addLine")}</button>
+              <button type="button" className="ghost" onClick={() => setPasteOpen(true)}>{t("supplies.pasteBtn")}</button>
+            </div>
           </div>
 
-          {/* Сетка позиций: столько строк, сколько в бумажной накладной. Блок из
-              Excel (Ctrl+V) в любое поле сетки раскладывается по строкам. */}
-          <div className="grid-wrap" style={{ marginTop: 8 }} onPaste={onGridPaste}>
-            <table className="table grid-table">
-              <thead>
-                <tr>
-                  <th style={{ minWidth: 220 }}>{t("checkout.material")}</th>
-                  <th style={{ width: 120 }}>{t("supply.form")}</th>
-                  <th style={{ width: 240 }}>{t("supplies.size")}</th>
-                  <th style={{ width: 110 }}>{t("supplies.received")}</th>
-                  <th style={{ width: 120 }}>{foreign ? `${t("supplies.lineCost")}, ${draft.currency}` : t("supplies.lineCost")}</th>
-                  <th style={{ width: 130 }}>{t("supply.rollCode")}</th>
-                  <th style={{ width: 40 }} />
-                </tr>
-              </thead>
-              <tbody>
-                {draft.lines.map((l, i) => {
-                  const m = matById[String(l.material)];
-                  const qty = lineQuantity(l, m);
-                  const unit = !m ? "" : !m.is_roll_material || l.form === "QTY" ? t(`unit.${m.unit}`) : t("unit.SQM");
-                  return (
-                    <tr key={i}>
-                      <td>
-                        <select
-                          aria-label={`${t("checkout.material")} ${i + 1}`}
-                          aria-invalid={showProblems && started(l) && !l.material ? true : undefined}
-                          value={l.material}
-                          onChange={(e) => pickMaterial(i, e.target.value)}
-                        >
-                          <option value="">—</option>
-                          {materials.map((x) => (
-                            <option key={x.id} value={x.id}>{x.name}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        <select
-                          aria-label={`${t("supply.form")} ${i + 1}`}
-                          value={l.form}
-                          disabled={!m || !m.is_roll_material}
-                          onChange={(e) => pickForm(i, e.target.value)}
-                        >
-                          <option value="SHEET">{t("supply.formSheet")}</option>
-                          <option value="ROLL">{t("supply.formRoll")}</option>
-                          <option value="QTY">{t("supply.formQty")}</option>
-                        </select>
-                      </td>
-                      <td>
-                        {!m || !m.is_roll_material || l.form === "QTY" ? (
-                          <input
-                            type="number" step="any" value={l.quantity}
-                            placeholder={t("supplies.qtyPh")}
-                            onChange={(e) => setLine(i, { quantity: e.target.value })}
-                          />
-                        ) : l.form === "ROLL" ? (
-                          <>
-                            <div className="size-cell">
-                              <input type="number" step="any" value={l.width} placeholder={t("supply.width")} onChange={(e) => setLine(i, { width: e.target.value })} />
-                              <input type="number" step="any" value={l.length} placeholder={t("supply.length")} onChange={(e) => setLine(i, { length: e.target.value })} />
-                            </div>
-                            {widthDiffers(l, m) && (
-                              <div style={{ color: "var(--danger-ink)", fontSize: 11, marginTop: 2 }}>
-                                {t("supplies.widthDiffers", { width: m.roll_width })}
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <div className="size-cell three">
-                            <input type="number" step="any" value={l.width} placeholder={t("supply.width")} onChange={(e) => setLine(i, { width: e.target.value })} />
-                            <input type="number" step="any" value={l.height} placeholder={t("supply.height")} onChange={(e) => setLine(i, { height: e.target.value })} />
-                            <input type="number" step="any" value={l.sheet_count} placeholder={t("supply.sheets")} onChange={(e) => setLine(i, { sheet_count: e.target.value })} />
-                          </div>
-                        )}
-                      </td>
-                      <td className="muted" style={{ whiteSpace: "nowrap" }}>
-                        {qty > 0 ? `${q2(qty)} ${unit}` : "—"}
-                      </td>
-                      <td>
-                        <input
-                          type="number"
-                          step="any"
-                          inputMode="decimal"
-                          aria-label={`${t("supplies.lineCost")} ${i + 1}`}
-                          aria-invalid={lineProblem(l) && l.material ? true : undefined}
-                          aria-describedby={lineProblem(l) ? `line-err-${i}` : undefined}
-                          value={l.cost}
-                          onChange={(e) => setLine(i, { cost: e.target.value })}
-                          style={lineProblem(l) && l.material ? { borderColor: "var(--danger-ink)" } : undefined}
-                        />
-                        {lineProblem(l) && (
-                          <div id={`line-err-${i}`} style={{ color: "var(--danger-ink)", fontSize: 12, marginTop: 2, whiteSpace: "nowrap" }}>{lineProblem(l)}</div>
-                        )}
-                      </td>
-                      <td>
-                        <input aria-label={`${t("supply.rollCode")} ${i + 1}`} value={l.code} onChange={(e) => setLine(i, { code: e.target.value })} />
-                      </td>
-                      <td>
-                        {draft.lines.length > 1 && (
-                          <button className="ghost" onClick={() => dropLine(i)} aria-label={t("common.delete")}>
-                            <Icon name="x" size={16} />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <button className="ghost" style={{ marginTop: 8, color: "var(--accent-ink)", fontWeight: 600 }} onClick={addLine}>
-            + {t("supplies.addLine")}
-          </button>
-          {problems.length > 0 && (
-            <p role="alert" style={{ color: "var(--danger-ink)", fontSize: 13, margin: "8px 0 0" }}>
-              {t("supplies.linesIncomplete", { rows: problems.map((x) => x.i + 1).join(", ") })}
-            </p>
-          )}
-
-          {/* Сверка с бумагой — ради неё документ и существует. */}
-          <div className="card" style={{ background: "var(--canvas)", padding: 12, marginTop: 14 }}>
-            <div className="crow">
-              <span className="k">{t("supplies.total")}</span>
-              <strong>
-                {foreign ? `${formatNumber(draftTotal, { max: 2 })} ${draft.currency}` : som(draftTotal)}
-                {foreign && ratePositive ? ` ≈ ${som(draftTotal * Number(draft.rate))}` : ""}
-              </strong>
-            </div>
-            <div className="row" style={{ margin: "8px 0 0", gap: 10, flexWrap: "wrap" }}>
-              <Field style={{ margin: 0, width: 190 }} label={foreign ? `${t("supplies.statedTotal")}, ${draft.currency}` : t("supplies.statedTotal")}>
-                <input
-                  type="number" step="any" value={draft.stated_total}
-                  placeholder={t("supplies.statedPh")}
-                  onChange={(e) => setField("stated_total")(e.target.value)}
-                />
-              </Field>
-              {isAdmin && !draft.is_opening && (
-                <>
-                  <Field
-                    style={{ margin: 0, width: 190 }}
-                    label={foreign ? `${t("supplies.paidTo")}, ${t("supplies.currencySom")}` : t("supplies.paidTo")}
-                    hint={
-                      foreign && Number(draft.paid_amount) > 0 && Number(draft.rate) > 0
-                        ? t("supplies.paidSomHint", {
-                          fc: formatNumber(Number(draft.paid_amount) / Number(draft.rate), { max: 2 }),
-                          cur: draft.currency,
-                        })
-                        : undefined
-                    }
-                  >
-                    <input
-                      type="number" step="any" value={draft.paid_amount}
-                      placeholder="0"
-                      onChange={(e) => setField("paid_amount")(e.target.value)}
-                    />
+          {/* Всё, что бывает не в каждой накладной, — кнопками. Открытый блок
+              встаёт над оставшимися кнопками (order в стилях). */}
+          <div className="sup-extra">
+            {isAdmin && !draft.is_opening && (
+              <>
+                {draft.cargo ? (
+                  <section className="sup-sec">
+                    <div className="sup-sec-head">
+                      <strong>{t("cargo.title")}</strong>
+                      <button type="button" className="ghost" onClick={() => setField("cargo")(null)}>{t("cargo.remove")}</button>
+                    </div>
+                    <CargoFields value={draft.cargo} onChange={setField("cargo")} suppliers={suppliers} onSuppliers={loadSuppliers} />
+                    {cargoSom > 0 && goodsSom > 0 && (
+                      <p className="muted sup-note">{t("cargo.preview", { total: som(goodsSom + cargoSom), percent: formatNumber((cargoSom * 100) / goodsSom, { max: 1 }) })}</p>
+                    )}
+                  </section>
+                ) : <button type="button" className="pill" onClick={() => setField("cargo")(emptyCargo())}>+ {t("cargo.short")}</button>}
+                <StakesEditor compact value={draft.stakes} onChange={setField("stakes")} total={goodsSom + cargoSom} lines={landedLines} />
+                {draft.pay ? (
+                  <section className="sup-sec">
+                    <div className="sup-sec-head">
+                      <strong>{t("supplies.paidTo")}</strong>
+                      <button type="button" className="ghost" onClick={() => setDraft((d) => ({ ...d, pay: null, paid_amount: "" }))}>{t("supplies.onCredit")}</button>
+                    </div>
+                    <div className="sup-pay">
+                      <Segmented label={t("supplies.paidTo")} value={draft.pay} onChange={setField("pay")}
+                        options={[{ key: "FULL", label: t("supplies.payAll") }, { key: "PART", label: t("supplies.payPart") }]} />
+                      {draft.pay === "PART" && (
+                        <label className="stake-unit">
+                          <input type="number" step="any" inputMode="decimal" placeholder="0" aria-label={t("supplies.paidTo")}
+                            value={draft.paid_amount} onChange={(e) => setField("paid_amount")(e.target.value)} />
+                          <span>{t("supplies.currencySom")}</span>
+                        </label>
+                      )}
+                      <Segmented label={t("suppliersDebt.account")} value={draft.paid_account} onChange={setField("paid_account")}
+                        options={[{ key: "CASH", label: t("fin3.cashShort") }, { key: "BANK", label: t("fin3.bankShort") }]} />
+                    </div>
+                    {foreign && draft.pay === "PART" && Number(draft.paid_amount) > 0 && ratePositive && (
+                      <p className="muted sup-note">{t("supplies.paidSomHint", { fc: formatNumber(Number(draft.paid_amount) / Number(draft.rate), { max: 2 }), cur: draft.currency })}</p>
+                    )}
+                  </section>
+                ) : (isInvoice && draft.invoice) || (prepaid > 0 && payFull <= 0) ? null : <button type="button" className="pill" onClick={() => setField("pay")("FULL")}>+ {t("supplies.paidNow")}</button>}
+              </>
+            )}
+            {draft.more ? (
+              <section className="sup-sec">
+                <div className="op-grid three">
+                  <Field label={t("supplies.date")}>
+                    <input type="date" value={draft.received_on} onChange={(e) => setField("received_on")(e.target.value)} />
                   </Field>
-                  {Number(draft.paid_amount) > 0 && (
-                    <Field style={{ margin: 0, width: 150 }} label={t("suppliersDebt.account")}>
-                      <select value={draft.paid_account} onChange={(e) => setField("paid_account")(e.target.value)}>
-                        <option value="CASH">{t("suppliersDebt.cash")}</option>
-                        <option value="BANK">{t("suppliersDebt.bank")}</option>
+                  {isAdmin && (
+                    <Field label={t("supplies.currency")}>
+                      <select
+                        value={draft.currency}
+                        disabled={draft.is_opening}
+                        onChange={(e) => setDraft((d) => ({ ...d, currency: e.target.value, rate: e.target.value === "KGS" ? "" : d.rate }))}
+                      >
+                        {["KGS", "USD", "EUR", "RUB", "CNY", "KZT"].map((c) => (
+                          <option key={c} value={c}>{c === "KGS" ? t("supplies.currencySom") : c}</option>
+                        ))}
                       </select>
                     </Field>
                   )}
-                </>
-              )}
-              <Field className="grow" style={{ margin: 0 }} label={t("supplies.note")}>
-                <input value={draft.note} onChange={(e) => setField("note")(e.target.value)} />
-              </Field>
-            </div>
-            {stated != null && stated > 0 && (
-              <p style={{ margin: "10px 0 0", fontSize: 14, color: diff === 0 ? "var(--ok-ink)" : "var(--danger-ink)" }}>
-                {diff === 0 ? t("supplies.matchesFull") : t("supplies.diffFull", { sum: som(Math.abs(diff)) })}
-              </p>
-            )}
+                  {foreign && (
+                    <Field label={t("supplies.rate", { cur: draft.currency })}
+                      error={showProblems && !ratePositive ? t("supplies.rateNeeded", { cur: draft.currency }) : undefined}>
+                      <input type="number" step="any" inputMode="decimal" value={draft.rate} onChange={(e) => setField("rate")(e.target.value)} />
+                    </Field>
+                  )}
+                  {!isInvoice && (
+                    <Field label={foreign ? `${t("supplies.statedTotal")}, ${draft.currency}` : t("supplies.statedTotal")}>
+                      <input type="number" step="any" inputMode="decimal" value={draft.stated_total} placeholder={t("supplies.statedPh")}
+                        onChange={(e) => setField("stated_total")(e.target.value)} />
+                    </Field>
+                  )}
+                  <Field label={t("supplies.note")}>
+                    <input value={draft.note} placeholder={t("fin3.optional")} onChange={(e) => setField("note")(e.target.value)} />
+                  </Field>
+                </div>
+                {foreign && <p className="muted sup-note">{t("supplies.foreignHint", { cur: draft.currency })}</p>}
+                {isAdmin && !isInvoice && !draft.invoice && (
+                  <label className="row" style={{ margin: 0, gap: 8, alignItems: "center", cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={draft.is_opening}
+                      onChange={(e) => setDraft((d) => ({
+                        ...d, is_opening: e.target.checked,
+                        ...(e.target.checked ? { currency: "KGS", rate: "", paid_amount: "", pay: null } : {}),
+                      }))}
+                    />
+                    <span>{t("supplies.openingMode")}</span>
+                  </label>
+                )}
+                {draft.is_opening && <p className="callout" style={{ margin: "10px 0 0" }}>{t("supplies.openingModeHint")}</p>}
+              </section>
+            ) : <button type="button" className="pill quiet" onClick={() => setField("more")(true)}>{draft.received_on !== today() || foreign ? t("supplies.dateMore", { date: formatDate(draft.received_on) }) : t("supplies.todayMore")}</button>}
           </div>
+
+          {foreign && ratePositive && draftTotal > 0 && <p className="muted sup-note">≈ {som(draftTotal * Number(draft.rate))}</p>}
+          {stated != null && stated > 0 && (
+            <p className="sup-note" style={{ color: diff === 0 ? "var(--ok-ink)" : "var(--danger-ink)" }}>
+              {diff === 0 ? t("supplies.matchesFull") : t("supplies.diffFull", { sum: som(Math.abs(diff)) })}
+            </p>
+          )}
         </Modal>
       )}
 

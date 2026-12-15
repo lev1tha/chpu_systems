@@ -1,6 +1,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .invoice_views import PurchaseInvoiceViewSet
 from .leftover_views import LeftoverViewSet
 from .views import (
     FifoRecalcView,
@@ -32,6 +33,8 @@ router.register("roll-stocktakes", RollStocktakeViewSet, basename="roll-stocktak
 router.register("month-openings", MaterialMonthOpeningViewSet, basename="month-opening")
 router.register("suppliers", SupplierViewSet, basename="supplier")
 router.register("supplies", SupplyViewSet, basename="supply")
+# Счета на оплату: заказано, товара ещё нет (D-220).
+router.register("purchase-invoices", PurchaseInvoiceViewSet, basename="purchase-invoice")
 router.register("supplier-payments", SupplierPaymentViewSet, basename="supplier-payment")
 router.register("supplier-opening-debts", SupplierOpeningDebtViewSet, basename="supplier-opening-debt")
 router.register("transfers", StockTransferViewSet, basename="stock-transfer")

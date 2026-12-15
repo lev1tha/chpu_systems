@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import api from "../api/api.js";
@@ -25,16 +25,25 @@ function Saldo({ value, t }) {
   );
 }
 
-export default function SuppliersPanel({ canWrite, onOpenSupply, onChanged }) {
+export default function SuppliersPanel({ canWrite, openId, onOpenSupply, onChanged }) {
   const { t } = useTranslation();
   const { toast } = useUI();
   const [rows, setRows] = useState([]);
   const [q, setQ] = useState("");
   const [card, setCard] = useState(null);
+  const opened = useRef(false);
 
   function load() {
     api.get("/warehouse/suppliers/")
-      .then((r) => setRows(r.data.results || r.data))
+      .then((r) => {
+        const list = r.data.results || r.data;
+        setRows(list);
+        // Прямая ссылка на карточку — только при первой загрузке.
+        if (openId && !opened.current) {
+          opened.current = true;
+          setCard(list.find((x) => String(x.id) === String(openId)) || null);
+        }
+      })
       .catch((e) => toast(apiError(e, t("common.error")), "error"));
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps

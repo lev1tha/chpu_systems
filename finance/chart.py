@@ -61,6 +61,8 @@ COGS_SERVICES = "cogs_services"
 # своей строкой из материала и расходников. Итог себестоимости не меняется.
 COGS_WARRANTY = "cogs_warranty"
 LOSSES = "losses"
+# Карго, пришедшее после продажи (Финансы v3, Ф-3): доля уже проданного.
+COGS_CARGO = "cogs_cargo"
 OPEX = "opex"                      # по блокам «Финансов», каждой статьёй
 OPEX_CASH_MANUAL = "opex_cash_manual"
 CASH_COUNT = "cash_count"
@@ -75,6 +77,7 @@ PNL_LINES = {
     COGS_MATERIAL: "Себестоимость материала",
     COGS_SERVICES: "Расходники услуг (по техкартам)",
     COGS_WARRANTY: "Гарантийные переделки",
+    COGS_CARGO: "Доначислено карго по проданному",
     LOSSES: "Потери материала (брак, недостача за вычетом излишков)",
     OPEX: "Операционные расходы",
     OPEX_CASH_MANUAL: "Расходы, внесённые прямо в кассе (до 27.09.2026)",
@@ -168,6 +171,12 @@ ARTICLES = {
                      note="Без статьи: в прибыль не идёт, в сверке — своей строкой."),
     A.DEPOSIT: Mapping(None, FINANCING, "owner_in", "Вложения владельца"),
     A.OWNER_OUT: Mapping(None, FINANCING, "owner_out", "Изъятия владельца"),
+    A.DIVIDEND: Mapping(None, FINANCING, "dividends", "Дивиденды",
+                        note="Распределение прибыли: ОПиУ не трогает, уменьшает нераспределённую прибыль."),
+    A.INVESTOR_IN: Mapping(None, FINANCING, "investor_in", "Взносы инвесторов",
+                           note="Деньги на закупку: не выручка, а обязательство перед инвестором."),
+    A.INVESTOR_OUT: Mapping(None, FINANCING, "investor_out", "Выплаты инвесторам",
+                            note="Раздел денег с продаж партий: прибыль цеха не меняет."),
     A.LOAN_IN: Mapping(None, FINANCING, "loan_in", "Получено займов"),
     A.LOAN_OUT: Mapping(None, FINANCING, "loan_out", "Погашено займов (тело)",
                         note="Только тело займа; проценты — тратой вида «Проценты по займам»."),

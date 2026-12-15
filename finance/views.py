@@ -437,7 +437,7 @@ class ExpenseEntryViewSet(viewsets.ModelViewSet):
                 "id": supply.id,
                 "kind": purchase_kind.id if purchase_kind else None,
                 "kind_name": purchase_name,
-                "name": f"Накладная {label}",
+                "name": f"{'Карго' if supply.is_cargo else 'Накладная'} {label}",
                 "amount": total,
                 "spent_at": supply.received_on,
                 "note": supply.supplier.name if supply.supplier_id else "",

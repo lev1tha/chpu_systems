@@ -37,7 +37,7 @@ from django.utils import timezone
 
 from sales import reporting
 from sales.models import Receipt, TransactionItem
-from warehouse.models import InventoryLog
+from warehouse.models import CargoAdjustment, InventoryLog
 
 from .. import chart
 from ..models import CashEntry, ExpenseEntry, ExpenseKind, TaxRate
@@ -181,6 +181,16 @@ def losses(d_from=None, d_to=None):
     )
 
 
+def cargo_adjustments(d_from=None, d_to=None):
+    """Карго, доначисленное по уже проданному (Ф-3), — датой поправки."""
+    qs = CargoAdjustment.objects.all()
+    if d_from:
+        qs = qs.filter(happened_on__gte=d_from)
+    if d_to:
+        qs = qs.filter(happened_on__lte=d_to)
+    return qs
+
+
 def _cash(d_from, d_to, **flt):
     return CashEntry.objects.filter(happened_on__gte=d_from, happened_on__lte=d_to, **flt)
 
@@ -310,6 +320,15 @@ def _expenses_of(month, last_day):
     ]
 
 
+def entry_days(entry, days) -> list:
+    """[(день, сумма)] — как расход ложится на дни своего месяца: оплаченный в
+    своём месяце — на день оплаты, постоянный и оплаченный в другом — поровну."""
+    paid_in_month = month_start(entry.spent_at) == days[0]
+    if paid_in_month and entry.kind.block != ExpenseKind.Block.FIXED:
+        return [(entry.spent_at, entry.amount)]
+    return list(zip(days, split_evenly(entry.amount, len(days))))
+
+
 def month_alloc(month) -> dict:
     """{ключ: {день: сумма}} месяца для строк, у которых дата — месяц.
 
@@ -331,11 +350,8 @@ def month_alloc(month) -> dict:
             key = "interest"
         else:
             continue    # актив (амортизация ниже), уплата налога, закуп, справочные
-        paid_in_month = month_start(entry.spent_at) == month
-        if paid_in_month and entry.kind.block != ExpenseKind.Block.FIXED:
-            alloc[key][entry.spent_at] += entry.amount
-        else:
-            spread(key, entry.amount)
+        for day, part in entry_days(entry, days):
+            alloc[key][day] += part
 
     dep = depreciation.by_month(month, month).get(month)
     if dep:
@@ -425,7 +441,8 @@ def pnl(d_from=None, d_to=None) -> dict:
         d_from, d_to, type=TransactionItem.Type.MATERIAL, receipt__is_warranty=True
     )
     loss, loss_unknown = losses(d_from, d_to)
-    cogs_total = cogs + loss
+    cogs_cargo = cargo_adjustments(d_from, d_to).aggregate(v=SUM("amount"))["v"]
+    cogs_total = cogs + cogs_cargo + loss
     gross = revenue - cogs_total
 
     sums, rates, bases = _alloc_in(d_from, d_to)
@@ -464,6 +481,7 @@ def pnl(d_from=None, d_to=None) -> dict:
         "cogs_material": cogs_material - cogs_warranty_material,
         "cogs_services": cogs - cogs_material - (cogs_warranty - cogs_warranty_material),
         "cogs_warranty": cogs_warranty,
+        "cogs_cargo": cogs_cargo,
         "losses": loss,
         "losses_unknown": loss_unknown,
         "cogs_total": cogs_total,
@@ -504,6 +522,8 @@ def pnl_by_day(d_from, d_to) -> list[dict]:
         loss[local_day(log.happened_at)] += log.cost
     for log in surplus_qs(d_from, d_to).only("happened_at", "cost"):
         loss[local_day(log.happened_at)] -= log.cost
+    for day, amount in cargo_adjustments(d_from, d_to).values_list("happened_on", "amount"):
+        cogs[day] += amount        # доначисленное карго — часть себестоимости
     manual = defaultdict(lambda: ZERO)
     count = defaultdict(lambda: ZERO)
     for e in _cash(d_from, d_to, article__in=[A.EXPENSE, A.SALARY, A.COUNT]).only(
@@ -583,6 +603,9 @@ def pnl_year(year: int) -> dict:
     warranty = neg(lambda p: p["cogs_warranty"])
     if any(warranty):
         add("cogs_warranty", chart.PNL_LINES[chart.COGS_WARRANTY], warranty, hint="cogs_warranty")
+    cargo = neg(lambda p: p["cogs_cargo"])
+    if any(cargo):
+        add("cogs_cargo", chart.PNL_LINES[chart.COGS_CARGO], cargo)
     add("losses", chart.PNL_LINES[chart.LOSSES], neg(lambda p: p["losses"]), hint="losses")
 
     gross = col(lambda p: p["gross_profit"])

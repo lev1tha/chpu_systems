@@ -72,7 +72,7 @@ def supplier_debts():
             rows.append({
                 "kind": "SUPPLY",
                 "id": supply.id,
-                "label": f"Накладная {supply.number or f'#{supply.id}'}",
+                "label": f"{'Карго' if supply.is_cargo else 'Накладная'} {supply.number or f'#{supply.id}'}",
                 "supplier": supply.supplier.name if supply.supplier_id else "",
                 "date": supply.received_on,
                 "total": supply.total_cost,
@@ -366,7 +366,7 @@ def finance_summary(d_from=None, d_to=None) -> dict:
     # возвращённое в периоде. Потери материала — отдельно (`losses`).
     # Гарантийные переделки (волна 2) — часть себестоимости своей строкой ОПиУ;
     # в цепочке склада они тоже ушли с полок, поэтому складываются обратно.
-    cogs = p["cogs_material"] + p["cogs_services"] + p["cogs_warranty"]
+    cogs = p["cogs_material"] + p["cogs_services"] + p["cogs_warranty"] + p["cogs_cargo"]
 
     # --- Блок «Материалы» ------------------------------------------------
     # Себестоимость проданного в итог блока НЕ входит (решение владельца,

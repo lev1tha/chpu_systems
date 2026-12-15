@@ -213,6 +213,13 @@ class ExpenseEntry(models.Model):
         _("без денег"), default=False,
         help_text=_("Начисление или карточка актива: в кассу не пишется."),
     )
+    # Оборудование, купленное ДО начала учёта (Ф-1): карточка без денег и без
+    # долга. В Балансе — актив и вклад владельца на старте, в ОПиУ —
+    # амортизация, как у любого актива.
+    is_opening = models.BooleanField(
+        _("куплено до начала учёта"), default=False,
+        help_text=_("Актив на дату переезда: ни кассы, ни долга за него нет."),
+    )
     # Платёж по активу, купленному в рассрочку: деньги ушли (ОДДС — инвестиции),
     # а в ОПиУ платёж не идёт — в прибыль актив попадает амортизацией карточки.
     asset = models.ForeignKey(
@@ -353,6 +360,76 @@ class PeriodLock(models.Model):
         super().save(*args, **kwargs)
 
 
+class Participant(models.Model):
+    """Участник закупки: инвестор или собственник (Финансы v3, Ф-2).
+
+    Процент за участником НЕ закреплён: доля считается из денег, вложенных в
+    каждую накладную (`warehouse.SupplyStake`), и у каждой партии своя. Здесь —
+    только правило расчёта: что инвестору полагается с продаж его партий.
+    Правило одно на все его приходы.
+    """
+
+    class ReturnOrder(models.TextChoices):
+        PRO_RATA = "PRO_RATA", _("Пропорционально с каждой продажи")
+        CAPITAL_FIRST = "CAPITAL_FIRST", _("Сначала вернуть вложенное")
+
+    class Payout(models.TextChoices):
+        SALE = "SALE", _("С каждой продажи")
+        MONTH = "MONTH", _("Раз в месяц")
+        END = "END", _("Когда накладная распродана")
+
+    name = models.CharField(_("имя"), max_length=160, unique=True)
+    phone = models.CharField(_("телефон"), max_length=40, blank=True)
+    note = models.CharField(_("примечание"), max_length=255, blank=True)
+    # Собственник — один: ему достаётся всё, что не полагается инвесторам.
+    is_owner = models.BooleanField(_("собственник"), default=False)
+    is_archived = models.BooleanField(_("скрыт"), default=False)
+    return_order = models.CharField(
+        _("порядок возврата"), max_length=20, choices=ReturnOrder.choices,
+        default=ReturnOrder.PRO_RATA,
+    )
+    profit_percent = models.DecimalField(
+        _("доля в прибыли, %"), max_digits=5, decimal_places=2, null=True, blank=True,
+        help_text=_("Пусто — как доля во вложениях партии. 0 — только возврат и гарантия."),
+    )
+    guarantee_percent = models.DecimalField(
+        _("гарантия, % в месяц"), max_digits=5, decimal_places=2, default=Decimal("0"),
+        help_text=_("На вложенные и ещё не вернувшиеся деньги, за каждый полный месяц."),
+    )
+    commission_percent = models.DecimalField(
+        _("комиссия цеха, %"), max_digits=5, decimal_places=2, default=Decimal("0"),
+        help_text=_("С выручки доли инвестора."),
+    )
+    payout = models.CharField(
+        _("когда платить"), max_length=10, choices=Payout.choices, default=Payout.SALE,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("участник закупки")
+        verbose_name_plural = _("участники закупок")
+        ordering = ["-is_owner", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_owner"], condition=models.Q(is_owner=True), name="participant_one_owner",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+    @classmethod
+    def owner(cls):
+        """Собственник — заводится сам при первом обращении."""
+        found = cls.objects.filter(is_owner=True).first()
+        if found is None:
+            name = "Собственник"
+            while cls.objects.filter(name=name).exists():
+                name += " цеха"
+            found = cls.objects.create(name=name, is_owner=True)
+        return found
+
+
 class CashEntry(models.Model):
     """Кассовая книга: движение денег по кассе и по банку.
 
@@ -416,6 +493,14 @@ class CashEntry(models.Model):
         # В ОПиУ не идёт — зарплата там уже начислена за месяц (`PayrollAccrual`);
         # здесь только деньги.
         PAYROLL = "PAYROLL", _("Выплата зарплаты по ведомости")
+        # Финансы v3 (Ф-4): дивиденды — распределение заработанной прибыли, а
+        # изъятие (`OWNER_OUT`) — деньги, взятые из кассы на себя. Прибыль не
+        # уменьшает ни то, ни другое; дивиденды ограничены нераспределённой
+        # прибылью (`finance.reports.balance.available_profit`).
+        DIVIDEND = "DIVIDEND", _("Дивиденды")
+        # Деньги инвестора (Ф-2): взнос на закупку и выплата его доли с продаж.
+        INVESTOR_IN = "INVESTOR_IN", _("Взнос инвестора")
+        INVESTOR_OUT = "INVESTOR_OUT", _("Выплата инвестору")
         OTHER = "OTHER", _("Прочее")
 
     account = models.CharField(
@@ -462,6 +547,17 @@ class CashEntry(models.Model):
     roll = models.ForeignKey(
         "warehouse.Roll", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="cash_entries", verbose_name=_("партия"),
+    )
+    # Кому / от кого: получатель дивидендов, кредитор по займу (Ф-7).
+    counterparty = models.CharField(_("кому / от кого"), max_length=160, blank=True)
+    # За какой период распределена прибыль (только дивиденды): первый и
+    # последний день. На расчёт не влияет — деньги уходят датой операции.
+    period_from = models.DateField(_("за период с"), null=True, blank=True)
+    period_to = models.DateField(_("за период по"), null=True, blank=True)
+    # Участник закупки — у взноса и выплаты инвестора.
+    participant = models.ForeignKey(
+        "finance.Participant", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="cash_entries", verbose_name=_("участник"),
     )
     # Запись создана системой, а не человеком: такие не правятся руками, иначе
     # касса разойдётся с чеками.
@@ -614,6 +710,11 @@ class FinanceSettings(models.Model):
     master_share_in_margin = models.BooleanField(
         _("учитывать долю мастера в марже строки"), default=False,
         help_text=_("Отчёты маржи по услугам вычтут долю мастера из маржи. В ОПиУ не влияет."),
+    )
+    # По чему делить карго накладной, если в ней не выбрали другое (Ф-3).
+    cargo_basis = models.CharField(
+        _("карго по умолчанию"), max_length=10, default="SUM",
+        choices=[("SUM", _("по сумме строки")), ("AREA", _("по площади")), ("QTY", _("по количеству"))],
     )
     # Реферальная программа
     referral_bonus = models.DecimalField(

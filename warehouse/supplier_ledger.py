@@ -451,7 +451,7 @@ def statement(supplier: Supplier, d_from=None, d_to=None) -> dict:
         # Накладная — в ПЕРВОНАЧАЛЬНОЙ сумме: возврат на месте её уменьшил,
         # возврат датой возврата (закрытый месяц) — нет.
         returned = sum((r.amount for r in s.returns.all() if r.in_place), ZERO)
-        label = f"Накладная {_label(s)}"
+        label = f"{'Карго' if s.is_cargo else 'Накладная'} {_label(s)}"
         if s.is_foreign:
             label += f" ({s.total_foreign} {s.currency} по {s.rate})"
         rows.append({

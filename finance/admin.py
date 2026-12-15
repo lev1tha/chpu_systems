@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import ExpenseEntry, ExpenseKind, FinanceSettings
+from .models import ExpenseEntry, ExpenseKind, FinanceSettings, Participant
 
 
 @admin.register(ExpenseKind)
@@ -18,3 +18,8 @@ class ExpenseEntryAdmin(admin.ModelAdmin):
 @admin.register(FinanceSettings)
 class FinanceSettingsAdmin(admin.ModelAdmin):
     pass
+
+
+@admin.register(Participant)
+class ParticipantAdmin(admin.ModelAdmin):
+    list_display = ("name", "is_owner", "profit_percent", "payout", "is_archived")

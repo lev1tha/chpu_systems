@@ -269,7 +269,7 @@ def _return_line_after(supply, line, qty, label, user, returned_on):
     same_lot = (
         roll is not None and roll.purchase_cost == line.cost and roll.initial_area == line.quantity
     )
-    share = roll.take_cost(area) if same_lot else _q(line.cost * area / line.quantity)
+    share = roll.take_purchase(area) if same_lot else _q(line.cost * area / line.quantity)
     value = (line.cost - done_cost) if whole else min(share, line.cost - done_cost)
     value_fc = None
     if line.cost_fc is not None:
@@ -278,6 +278,15 @@ def _return_line_after(supply, line, qty, label, user, returned_on):
         )
 
     if roll is not None:
+        if roll.cargo_cost:
+            # Поставщик возвращает цену товара, а карго за него уже уплачено
+            # перевозчику: оно уходит в себестоимость дня возврата (Ф-3).
+            from .cargo import book_adjustment
+
+            book_adjustment(
+                roll, roll.take_cost(area) - roll.take_purchase(area), returned_on,
+                note=f"Карго товара, возвращённого поставщику (накладная {label})",
+            )
         roll.remaining_area -= area
         roll.save(update_fields=["remaining_area"])
     material.quantity = (material.quantity or ZERO) - area

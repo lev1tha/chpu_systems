@@ -6,6 +6,7 @@ import HeadlineTiles from "../../components/HeadlineTiles.jsx";
 import { formatDate, formatMoney, formatNumber } from "../../utils/format.js";
 import LoadError from "../../components/LoadError.jsx";
 import Field from "../../components/Field.jsx";
+import WorkMaterials from "../../components/WorkMaterials.jsx";
 
 const COLORS = ["#e8853a", "#ffc592", "#2a9d99", "#d6b6f6", "#7a4a1e", "#1aae39"];
 
@@ -113,6 +114,7 @@ export default function Dashboard() {
   // расчёта рано или поздно разойдётся с первой, и владелец увидит на двух
   // экранах разные деньги за один материал.
   const [matSales, setMatSales] = useState([]);
+  const [matTotals, setMatTotals] = useState(null);
   const [clientBuys, setClientBuys] = useState([]);
   const [fin, setFin] = useState(null);
   const [error, setError] = useState("");
@@ -151,7 +153,7 @@ export default function Dashboard() {
     // Продажи по материалам — тот же период и тот же расчёт, что в складском
     // листе. Сумма шкалы сходится с плиткой «Продали материала на» выше.
     api.get("/finance/material-report/", { params })
-      .then((r) => { if (fresh()) setMatSales(r.data.rows || []); }).catch(() => {});
+      .then((r) => { if (fresh()) { setMatSales(r.data.rows || []); setMatTotals(r.data.totals); } }).catch(() => {});
   }
 
   useEffect(() => {
@@ -696,6 +698,9 @@ export default function Dashboard() {
           <p className="muted">{t("common.empty")}</p>
         )}
       </div>
+
+      {/* Станки, материалы и склад за период — переехали из «Финансов». */}
+      <WorkMaterials report={fin} matReport={matSales} matTotals={matTotals} />
     </>
   );
 }

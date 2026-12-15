@@ -83,6 +83,15 @@ class BillsView(_PeriodView):
         return Response(bills(d_from, d_to))
 
 
+class ProfitSplitView(_PeriodView):
+    """GET /api/finance/profit-split/?date_from=&date_to= — чистая прибыль по участникам."""
+
+    def build(self, request, d_from, d_to):
+        from .reports.investors import profit_split
+
+        return Response(profit_split(d_from, d_to))
+
+
 class DrillView(_PeriodView):
     """GET /api/finance/drill/?report=&line=&date_from=&date_to= — операции под
     цифрой отчёта. Их сумма равна самой цифре."""

@@ -11,6 +11,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -368,6 +369,30 @@ def _name_differs(client, client_data) -> bool:
     return not any(name and _same_name(typed, name) for name in known)
 
 
+ORDER_FILE_TYPES = {
+    "jpg": (b"\xff\xd8\xff",), "jpeg": (b"\xff\xd8\xff",), "png": (b"\x89PNG",),
+    "webp": (b"RIFF",), "pdf": (b"%PDF",), "heic": (b"",),
+}
+ORDER_FILE_LIMIT = 10 * 1024 * 1024
+
+
+def _bad_order_file(upload) -> str | None:
+    """Почему файл поручения не годится (None — годится). Тип проверяем по
+    содержимому, а не только по имени: файл потом открывают в браузере."""
+    if upload is None:
+        return "Приложите скриншот платёжного поручения."
+    kind = upload.name.rsplit(".", 1)[-1].lower() if "." in upload.name else ""
+    if kind not in ORDER_FILE_TYPES:
+        return "Нужна картинка (JPG, PNG, WEBP, HEIC) или PDF."
+    if upload.size > ORDER_FILE_LIMIT:
+        return "Файл больше 10 МБ."
+    head = upload.read(12)
+    upload.seek(0)
+    if not any(head.startswith(sign) for sign in ORDER_FILE_TYPES[kind]) or (kind == "heic" and head[4:8] != b"ftyp"):
+        return "Файл повреждён или это не картинка."
+    return None
+
+
 class ReceiptSearchFilter(SearchFilter):
     """Поиск чеков: цифры — это номер заказа, а не подстрока чего угодно.
 
@@ -469,6 +494,11 @@ class ReceiptViewSet(viewsets.ModelViewSet):
             BalanceOffset.objects.filter(receipt=OuterRef("pk"), source=BalanceOffset.Source.ADVANCE)
             .values("receipt").annotate(v=Sum("amount")).values("v")[:1]
         )
+        if self.request.query_params.get("awaits") == "1":
+            # Проданы по счёту, оплата не подтверждена (D-236).
+            qs = qs.filter(
+                payment_method=Receipt.PaymentMethod.INVOICE, revenue_recognized_at__isnull=True,
+            ).exclude(status=Receipt.Status.CANCELLED)
         return qs.annotate(
             # Зачтено из аванса клиента (волна 2) — одним подзапросом на страницу.
             _advance_applied=Coalesce(
@@ -487,7 +517,7 @@ class ReceiptViewSet(viewsets.ModelViewSet):
                 When(
                     Q(payment_status__in=Receipt.OWING_STATUSES)
                     & ~Q(status=Receipt.Status.CANCELLED)
-                    & Q(revenue_recognized_at__isnull=False)
+                    & Q(sold_at__isnull=False)
                     & Q(total_price__gt=F("amount_paid") + F("refunded_amount")),
                     then=F("total_price") - F("amount_paid") - F("refunded_amount"),
                 ),
@@ -536,7 +566,7 @@ class ReceiptViewSet(viewsets.ModelViewSet):
         )
         debt = Decimal("0")
         pending = active.filter(
-            payment_status__in=Receipt.OWING_STATUSES, revenue_recognized_at__isnull=False
+            payment_status__in=Receipt.OWING_STATUSES, sold_at__isnull=False
         ).values_list(
             "total_price", "amount_paid", "refunded_amount"
         )
@@ -1288,6 +1318,75 @@ class ReceiptViewSet(viewsets.ModelViewSet):
         label = "Списан долг" if writing_off else "Оплата долга"
         AuditLog.record(request.user, f"{label} по чеку {receipt.order_number}: +{credited} сом")
         return self._fresh_response(receipt)
+
+    @action(
+        detail=True, methods=["post"], url_path="payment-order",
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def payment_order(self, request, pk=None):
+        """POST /receipts/<id>/payment-order/ (multipart) {file, amount?, method?, paid_on?}
+
+        Платёжное поручение по счёту: скриншот и деньги одним действием. Оплачено
+        полностью — продажа становится выручкой днём платежа (D-236)."""
+        from .models import Payment, PaymentOrder
+
+        receipt = self.get_object()
+        if receipt.payment_method != Receipt.PaymentMethod.INVOICE:
+            return Response({"detail": "Этот заказ продан не по счёту."}, status=status.HTTP_400_BAD_REQUEST)
+        if not request.user.is_admin_role:
+            from clients.models import ClientSettings
+
+            if not ClientSettings.load().storekeeper_takes_debt:
+                return Response({"detail": "Оплату подтверждает только администратор."}, status=status.HTTP_403_FORBIDDEN)
+        upload = request.FILES.get("file")
+        problem = _bad_order_file(upload)
+        if problem:
+            return Response({"file": [problem]}, status=status.HTTP_400_BAD_REQUEST)
+        method = str(request.data.get("method") or Receipt.PaymentMethod.DEMIRBANK)
+        if method not in (Receipt.PaymentMethod.MBANK, Receipt.PaymentMethod.DEMIRBANK):
+            return Response({"detail": "Платёжное поручение бывает только банковским."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            paid_on = parse_paid_on(request.data.get("paid_on")) or timezone.localdate()
+            amount = parse_amount(request.data.get("amount"))
+            if not request.user.is_admin_role and paid_on != timezone.localdate():
+                raise PaymentRejected("Принять оплату задним числом может только администратор.")
+            if paid_on < timezone.localtime(receipt.created_at).date():
+                raise PaymentRejected("Платёж не может быть раньше продажи.")
+            ensure_open(paid_on, "Принять оплату этой датой")
+            owed = receipt_owed(receipt)
+            if amount is not None and amount > owed:
+                raise PaymentRejected(f"По счёту осталось {owed} сом — проверьте сумму.")
+            with transaction.atomic():
+                last = Payment.objects.filter(receipt=receipt).order_by("-pk").values_list("pk", flat=True).first() or 0
+                credited = apply_payment(
+                    receipt, amount, user=request.user, paid_on=paid_on, method=method,
+                    note="Платёжное поручение", proof=True,
+                )
+                PaymentOrder.objects.create(
+                    receipt=receipt, file=upload, amount=credited, paid_on=paid_on, created_by=request.user,
+                    payment=Payment.objects.filter(receipt=receipt, pk__gt=last, method=method).first(),
+                )
+        except PaymentRejected as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        receipt.refresh_from_db()
+        AuditLog.record(
+            request.user,
+            f"Платёжное поручение по счёту №{receipt.order_number}: {credited} сом от {paid_on:%d.%m.%Y}"
+            + (" — оплачен полностью, признана выручка" if receipt.revenue_recognized_at else f", осталось {receipt.debt} сом"),
+        )
+        return self._fresh_response(receipt)
+
+    @action(detail=True, methods=["get"], url_path=r"payment-order/(?P<order_id>[0-9]+)")
+    def payment_order_file(self, request, pk=None, order_id=None):
+        """Скриншот поручения — только вошедшим в систему, не публичной ссылкой."""
+        from django.http import FileResponse, Http404
+
+        order = self.get_object().payment_orders.filter(pk=order_id).first()
+        if order is None:
+            raise Http404
+        response = FileResponse(order.file.open("rb"), filename=order.file.name.rsplit("/", 1)[-1])
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
     @action(detail=True, methods=["post"], url_path="write-off", permission_classes=[IsAdmin])
     def write_off(self, request, pk=None):

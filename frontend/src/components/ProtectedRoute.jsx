@@ -7,8 +7,9 @@ export default function ProtectedRoute({
   requireAdmin = false,
   requireCustomer = false,
   requireAccountant = false,
+  requireInvestor = false,
 }) {
-  const { isAuthenticated, isAdmin, isAccountant, isCustomer } = useAuth();
+  const { isAuthenticated, isAdmin, isAccountant, isInvestor, isCustomer } = useAuth();
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
 
@@ -17,6 +18,9 @@ export default function ProtectedRoute({
   }
   // A customer may only use the customer portal.
   if (isCustomer) return <Navigate to="/me" replace />;
+
+  if (requireInvestor) return isInvestor ? children : <Navigate to="/" replace />;
+  if (isInvestor) return <Navigate to="/inv" replace />;
 
   if (requireAccountant) {
     return isAccountant ? children : <Navigate to={isAdmin ? "/admin" : "/app"} replace />;

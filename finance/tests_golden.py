@@ -271,7 +271,7 @@ class GoldenQuarter(APITestCase):
         sale_service.confirm_payment(self.o1)
         self.o2 = self.checkout_online(1)
         moment = noon(date(2026, 10, 7))
-        Receipt.objects.filter(pk=self.o1.pk).update(created_at=moment, revenue_recognized_at=moment)
+        Receipt.objects.filter(pk=self.o1.pk).update(created_at=moment, revenue_recognized_at=moment, sold_at=moment)
         Receipt.objects.filter(pk=self.o2.pk).update(created_at=moment)
         CashEntry.objects.filter(receipt=self.o1).update(happened_on=date(2026, 10, 7))
         self.expense("RENT", "25000", date(2026, 10, 10))

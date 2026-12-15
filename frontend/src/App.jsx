@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 
 import FinanceGate from "./components/FinanceGate.jsx";
 import Layout from "./components/Layout.jsx";
+import ApprovalSent from "./components/ApprovalSent.jsx";
 import OfflineBanner from "./components/OfflineBanner.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import { useAuth } from "./auth/AuthContext.jsx";
@@ -32,6 +33,9 @@ const StoreReceipts = lazy(() => import("./pages/store/StoreReceipts.jsx"));
 // свой пункт меню (бухгалтер только смотрит).
 const Shelf = lazy(() => import("./components/Shelf.jsx"));
 
+const Approvals = lazy(() => import("./pages/Approvals.jsx"));
+const InvestorGoods = lazy(() => import("./pages/InvestorGoods.jsx"));
+
 const ADMIN_NAV = [
   {
     section: "nav.sectionDaily",
@@ -43,6 +47,7 @@ const ADMIN_NAV = [
       { to: "/admin/finance", label: "nav.finance", icon: "clipboard" },
       { to: "/admin/cash", label: "nav.cash", icon: "wallet" },
       { to: "/admin/payroll", label: "nav.payroll", icon: "users" },
+      { to: "/admin/approvals", label: "nav.approvals", icon: "clipboard", approvals: true },
     ],
   },
   {
@@ -68,6 +73,7 @@ const STORE_NAV = [
       // приходную накладную. Тот же экран, что у админа во вкладке «Приходы».
       { to: "/app/supplies", label: "nav.supply", icon: "inbox" },
       { to: "/app/shelf", label: "nav.shelf", icon: "archive" },
+      { to: "/app/approvals", label: "nav.approvals", icon: "clipboard", approvals: true },
     ],
   },
 ];
@@ -90,6 +96,17 @@ const ACCOUNTANT_NAV = [
   },
 ];
 
+// Инвестор (D-240): согласует изменения, видит закупы и финансы.
+const INVESTOR_NAV = [
+  {
+    items: [
+      { to: "/inv", label: "nav.approvals", end: true, icon: "clipboard", approvals: true },
+      { to: "/inv/goods", label: "nav.goods", icon: "package" },
+      { to: "/inv/finance", label: "nav.finance", icon: "wallet" },
+    ],
+  },
+];
+
 const CUSTOMER_NAV = [
   {
     items: [{ to: "/me", label: "nav.myOrders", end: true, icon: "receipt" }],
@@ -97,12 +114,14 @@ const CUSTOMER_NAV = [
 ];
 
 export default function App() {
-  const { isAuthenticated, isAdmin, isAccountant, isCustomer } = useAuth();
+  const { isAuthenticated, isAdmin, isAccountant, isInvestor, isCustomer } = useAuth();
 
   const home = !isAuthenticated
     ? "/login"
     : isCustomer
     ? "/me"
+    : isInvestor
+    ? "/inv"
     : isAccountant
     ? "/acc"
     : isAdmin
@@ -162,6 +181,7 @@ export default function App() {
             </FinanceGate>
           }
         />
+        <Route path="/admin/approvals" element={<Approvals />} />
         <Route path="/admin/staff" element={<Staff />} />
         <Route path="/admin/opening-balances" element={<OpeningBalances />} />
         <Route path="/admin/expenses" element={<Navigate to="/admin/finance" replace />} />
@@ -181,6 +201,14 @@ export default function App() {
         <Route path="/app/receipts" element={<StoreReceipts />} />
         <Route path="/app/supplies" element={<Supplies />} />
         <Route path="/app/shelf" element={<Shelf />} />
+        <Route path="/app/approvals" element={<Approvals />} />
+      </Route>
+
+      {/* Инвестор */}
+      <Route element={<ProtectedRoute requireInvestor><Layout nav={INVESTOR_NAV} /></ProtectedRoute>}>
+        <Route path="/inv" element={<Approvals />} />
+        <Route path="/inv/goods" element={<InvestorGoods />} />
+        <Route path="/inv/finance" element={<Finance />} />
       </Route>
 
       {/* Бухгалтер — отдельный раздел, всё только на просмотр */}
@@ -241,6 +269,7 @@ export default function App() {
 
       <Route path="*" element={<Navigate to={home} replace />} />
     </Routes>
+    <ApprovalSent />
     </>
   );
 }

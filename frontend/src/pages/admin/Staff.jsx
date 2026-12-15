@@ -21,7 +21,7 @@ import { useUI } from "../../components/UIProvider.jsx";
 //   · сотрудник — человек, которому считают зарплату (ФИО, должность, станок).
 //     Учётки у мастера может не быть вовсе (общие логины «Чпу», «Лазер»).
 
-const ROLES = ["ADMIN", "STOREKEEPER", "ACCOUNTANT"];
+const ROLES = ["ADMIN", "STOREKEEPER", "ACCOUNTANT", "INVESTOR"];
 const MACHINES = ["CNC", "LASER"];
 
 function UsersTab() {

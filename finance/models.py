@@ -373,6 +373,13 @@ class Participant(models.Model):
         PRO_RATA = "PRO_RATA", _("Пропорционально с каждой продажи")
         CAPITAL_FIRST = "CAPITAL_FIRST", _("Сначала вернуть вложенное")
 
+    class ProfitBase(models.TextChoices):
+        # Чистая прибыль месяца (после себестоимости, расходов цеха и налога) —
+        # по деньгам, вложенным в проданное (D-231).
+        NET = "NET", _("Чистая прибыль цеха")
+        # Прибыль с каждой продажи его партий, без расходов цеха.
+        SALE = "SALE", _("Прибыль с продажи его товара")
+
     class Payout(models.TextChoices):
         SALE = "SALE", _("С каждой продажи")
         MONTH = "MONTH", _("Раз в месяц")
@@ -381,9 +388,19 @@ class Participant(models.Model):
     name = models.CharField(_("имя"), max_length=160, unique=True)
     phone = models.CharField(_("телефон"), max_length=40, blank=True)
     note = models.CharField(_("примечание"), max_length=255, blank=True)
+    # Вход участника в систему: под ним он видит закупы и даёт согласие (D-240).
+    user = models.OneToOneField(
+        "accounts.User", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="participant", verbose_name=_("вход в систему"),
+        limit_choices_to={"role": "INVESTOR"},
+    )
     # Собственник — один: ему достаётся всё, что не полагается инвесторам.
     is_owner = models.BooleanField(_("собственник"), default=False)
     is_archived = models.BooleanField(_("скрыт"), default=False)
+    profit_base = models.CharField(
+        _("какую прибыль делить"), max_length=10, choices=ProfitBase.choices, default=ProfitBase.NET,
+        help_text=_("Для чистой прибыли остальные правила ниже не действуют."),
+    )
     return_order = models.CharField(
         _("порядок возврата"), max_length=20, choices=ReturnOrder.choices,
         default=ReturnOrder.PRO_RATA,
@@ -398,10 +415,10 @@ class Participant(models.Model):
     )
     commission_percent = models.DecimalField(
         _("комиссия цеха, %"), max_digits=5, decimal_places=2, default=Decimal("0"),
-        help_text=_("С выручки доли инвестора."),
+        help_text=_("С выручки доли участника."),
     )
     payout = models.CharField(
-        _("когда платить"), max_length=10, choices=Payout.choices, default=Payout.SALE,
+        _("когда платить"), max_length=10, choices=Payout.choices, default=Payout.MONTH,
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -499,8 +516,8 @@ class CashEntry(models.Model):
         # прибылью (`finance.reports.balance.available_profit`).
         DIVIDEND = "DIVIDEND", _("Дивиденды")
         # Деньги инвестора (Ф-2): взнос на закупку и выплата его доли с продаж.
-        INVESTOR_IN = "INVESTOR_IN", _("Взнос инвестора")
-        INVESTOR_OUT = "INVESTOR_OUT", _("Выплата инвестору")
+        INVESTOR_IN = "INVESTOR_IN", _("Взнос участника")
+        INVESTOR_OUT = "INVESTOR_OUT", _("Выплата участнику")
         OTHER = "OTHER", _("Прочее")
 
     account = models.CharField(

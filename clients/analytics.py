@@ -51,7 +51,7 @@ def owing_q(prefix: str = "") -> Q:
     return (
         Q(**{f"{p}payment_status__in": Receipt.OWING_STATUSES})
         & ~Q(**{f"{p}status": Receipt.Status.CANCELLED})
-        & Q(**{f"{p}revenue_recognized_at__isnull": False})
+        & Q(**{f"{p}sold_at__isnull": False})
         & Q(**{f"{p}total_price__gt": F(f"{p}amount_paid") + F(f"{p}refunded_amount")})
     )
 
@@ -64,24 +64,24 @@ def annotate_metrics(qs):
     from .models import ClientAdvance
     from .opening import open_debts_qs
 
-    live = ~Q(receipts__status=Receipt.Status.CANCELLED) & Q(receipts__revenue_recognized_at__isnull=False)
+    live = ~Q(receipts__status=Receipt.Status.CANCELLED) & Q(receipts__sold_at__isnull=False)
     opening_oldest = Subquery(
         open_debts_qs().filter(client=OuterRef("pk")).order_by("as_of_at").values("as_of_at")[:1]
     )
-    receipts_oldest = Min(Case(When(owing_q("receipts__"), then=F("receipts__revenue_recognized_at"))))
+    receipts_oldest = Min(Case(When(owing_q("receipts__"), then=F("receipts__sold_at"))))
 
     advances = (
         ClientAdvance.objects.filter(client=OuterRef("pk"), reverted_at__isnull=True)
         .order_by().values("client").annotate(v=Sum("remaining")).values("v")
     )
     revenue = (
-        Receipt.objects.filter(client=OuterRef("pk"), revenue_recognized_at__isnull=False)
+        Receipt.objects.filter(client=OuterRef("pk"), sold_at__isnull=False)
         .order_by().values("client")
         .annotate(v=Sum(F("total_price") - F("refunded_amount"), output_field=MONEY)).values("v")
     )
     cost = (
         TransactionItem.objects.filter(
-            receipt__client=OuterRef("pk"), receipt__revenue_recognized_at__isnull=False,
+            receipt__client=OuterRef("pk"), receipt__sold_at__isnull=False,
             is_returned=False,
         )
         .order_by().values("receipt__client").annotate(v=Sum("cost_total")).values("v")
@@ -95,7 +95,7 @@ def annotate_metrics(qs):
             Coalesce(receipts_oldest, opening_oldest),
             Coalesce(opening_oldest, receipts_oldest),
         ),
-        last_order_at=Max(Case(When(live, then=F("receipts__revenue_recognized_at")))),
+        last_order_at=Max(Case(When(live, then=F("receipts__sold_at")))),
         margin_total=ExpressionWrapper(
             Coalesce(Subquery(revenue, output_field=MONEY), Value(ZERO), output_field=MONEY)
             - Coalesce(Subquery(cost, output_field=MONEY), Value(ZERO), output_field=MONEY),
@@ -127,13 +127,13 @@ def metrics_for(client) -> dict:
     oldest = last = None
     revenue = cost = ZERO
     for r in client.receipts.all():
-        if r.revenue_recognized_at is None:
+        if r.sold_at is None:
             continue
         revenue += r.total_price - r.refunded_amount
         cost += sum((i.cost_total for i in r.items.all() if not i.is_returned), ZERO)
-        last = r.revenue_recognized_at if last is None or r.revenue_recognized_at > last else last
+        last = r.sold_at if last is None or r.sold_at > last else last
         if r.debt > 0:
-            oldest = r.revenue_recognized_at if oldest is None or r.revenue_recognized_at < oldest else oldest
+            oldest = r.sold_at if oldest is None or r.sold_at < oldest else oldest
     advance = ClientAdvance.objects.filter(client=client, reverted_at__isnull=True).aggregate(
         v=Sum("remaining")
     )["v"] or ZERO
@@ -167,10 +167,10 @@ def filter_by_age(qs, *, overdue_days=None, age_from=None, age_to=None):
     low = age_from if age_from is not None else overdue_days
     if low is not None:
         # возраст ≥ low  <=>  заказ признан не позже, чем сегодня − low дней
-        owing = owing.filter(revenue_recognized_at__date__lte=today - timedelta(days=low))
+        owing = owing.filter(sold_at__date__lte=today - timedelta(days=low))
         opening = opening.filter(as_of__lte=today - timedelta(days=low))
     if age_to is not None:
-        owing = owing.filter(revenue_recognized_at__date__gte=today - timedelta(days=age_to))
+        owing = owing.filter(sold_at__date__gte=today - timedelta(days=age_to))
         opening = opening.filter(as_of__gte=today - timedelta(days=age_to))
     return qs.filter(Exists(owing) | Exists(opening))
 
@@ -194,7 +194,7 @@ def aging_buckets(today: date | None = None) -> dict:
     from .opening import open_debts_qs
 
     debts = list(Receipt.objects.filter(owing_q()).values_list(
-        "client_id", "revenue_recognized_at", "total_price", "amount_paid", "refunded_amount"
+        "client_id", "sold_at", "total_price", "amount_paid", "refunded_amount"
     ))
     # Входящий долг на дату переезда (волна 2) — «заказом» с датой переезда.
     opening_total = ZERO

@@ -54,7 +54,7 @@ class DailyReportTests(APITestCase):
         # Дата признания выручки — следом (её держит `save`, а UPDATE его
         # обходит): по ней продажа ложится в отчёты.
         moment = timezone.make_aware(datetime.combine(day, datetime.min.time()))
-        Receipt.objects.filter(pk=r.pk).update(created_at=moment, revenue_recognized_at=moment)
+        Receipt.objects.filter(pk=r.pk).update(created_at=moment, revenue_recognized_at=moment, sold_at=moment)
         return r
 
     def _expense(self, *, day, amount, code="VAR_OTHER"):
@@ -795,7 +795,7 @@ class MaterialStockReportTests(APITestCase):
             stock_deducted=True,
         )
         moment = timezone.make_aware(datetime.combine(day, datetime.min.time()))
-        Receipt.objects.filter(pk=receipt.pk).update(created_at=moment, revenue_recognized_at=moment)
+        Receipt.objects.filter(pk=receipt.pk).update(created_at=moment, revenue_recognized_at=moment, sold_at=moment)
         TransactionItem.objects.create(
             receipt=receipt, type=TransactionItem.Type.MATERIAL, material=self.material,
             quantity=Decimal(sheets), price_per_item=Decimal("400"),

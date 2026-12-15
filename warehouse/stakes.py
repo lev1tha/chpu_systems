@@ -81,7 +81,7 @@ def set_stakes(supply: Supply, items, *, user=None) -> list[SupplyStake]:
         account = item.get("deposit_account") or ""
         if account and amount > 0 and not person.is_owner:
             if account not in ("CASH", "BANK"):
-                raise SupplyError("Взнос инвестора: укажите кассу или банк.")
+                raise SupplyError("Взнос участника: укажите кассу или банк.")
             deposits.append((person, amount, account))
 
     own_cost = sum((line_cost(ln) for ln in scopes if ln is not None), ZERO)
@@ -97,7 +97,7 @@ def set_stakes(supply: Supply, items, *, user=None) -> list[SupplyStake]:
         fixed = sum((
             people[pid].profit_percent or ZERO for pid, v in mine.items() if v > 0 and pid != owner.pk), ZERO)
         if fixed > 100:
-            raise SupplyError("Доли инвесторов в прибыли по их правилам в сумме больше 100 %.")
+            raise SupplyError("Доли участников в прибыли по их правилам в сумме больше 100 %.")
         for pid, amount in mine.items():
             if pid != owner.pk and amount > 0:
                 rows.append(SupplyStake(supply=supply, line=line, participant_id=pid, amount=amount))
@@ -112,10 +112,13 @@ def set_stakes(supply: Supply, items, *, user=None) -> list[SupplyStake]:
     before = describe(supply)
     supply.stakes.all().delete()
     SupplyStake.objects.bulk_create(rows)
+    if not supply.funds_known:
+        supply.funds_known = True
+        supply.save(update_fields=["funds_known"])
     label = supply.number or f"#{supply.pk}"
     for person, amount, account in deposits:
         day = min(supply.received_on, timezone.localdate())
-        ensure_open(day, "Записать взнос инвестора этой датой")
+        ensure_open(day, "Записать взнос участника этой датой")
         CashEntry.objects.create(
             account=account, kind=CashEntry.Kind.IN, article=CashEntry.Article.INVESTOR_IN, amount=amount,
             happened_on=day, participant=person, note=f"Взнос на накладную {label}", created_by=user,

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import api from "../api/api.js";
+import { useAuth } from "../auth/AuthContext.jsx";
 import Icon from "./Icon.jsx";
 import Field from "./Field.jsx";
 
@@ -17,6 +18,7 @@ export const UNLOCK_KEY = "financeUnlockToken";
 
 export default function FinanceGate({ children }) {
   const { t } = useTranslation();
+  const { isInvestor } = useAuth();
   // null — ещё спрашиваем сервер; true/false — ответ получен.
   const [unlocked, setUnlocked] = useState(null);
   const [password, setPassword] = useState("");
@@ -57,6 +59,8 @@ export default function FinanceGate({ children }) {
     }
   }
 
+  // У инвестора нет чужих экранов, от которых закрывает пароль: его вход — для цифр.
+  if (isInvestor) return children;
   if (unlocked === null) return <p className="muted">{t("common.loading")}</p>;
   if (unlocked) return children;
 

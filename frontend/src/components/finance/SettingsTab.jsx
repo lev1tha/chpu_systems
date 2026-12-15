@@ -12,9 +12,19 @@ import Icon from "../Icon.jsx";
 import RecurringExpenses from "../RecurringExpenses.jsx";
 import { useUI } from "../UIProvider.jsx";
 import Investors from "./Investors.jsx";
-import { today } from "./common.jsx";
+import { som, today } from "./common.jsx";
 
 const BLOCKS = [["MATERIALS", "blockMaterials"], ["FIXED", "blockFixed"], ["VARIABLE", "blockVariable"], ["INVESTMENT", "blockInvestment"], ["BELOW", "blockBelow"]];
+
+// Строка настроек: название и что стоит сейчас; содержимое — по нажатию.
+function SetRow({ title, value, children }) {
+  return (
+    <details className="set-row">
+      <summary><span>{title}</span>{value != null && <span className="muted">{value}</span>}</summary>
+      <div className="set-body">{children}</div>
+    </details>
+  );
+}
 
 // То, что трогают редко: статьи, закрытие периода, налог, карго, инвесторы.
 export default function SettingsTab({ settings, onSettings, lock, onLock, kinds, period, readOnly, revision, onOpenInvestor, onKinds, onChanged }) {
@@ -43,10 +53,8 @@ export default function SettingsTab({ settings, onSettings, lock, onLock, kinds,
   const known = BLOCKS.map(([b]) => b);
 
   return (
-    <div className="fin-stack">
-      <div className="fin-two">
-        <section className="card">
-          <h3>{t("fin3.articles")}</h3>
+    <div className="set-list">
+      <SetRow title={t("fin3.articles")} value={kinds.filter((k) => !k.is_archived).length}>
           <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("fin3.articlesHint")}</p>
           {BLOCKS.map(([block, label]) => {
             const mine = kinds.filter((k) => (k.block === block || (block === "BELOW" && !known.includes(k.block))) && !k.is_archived);
@@ -67,11 +75,11 @@ export default function SettingsTab({ settings, onSettings, lock, onLock, kinds,
               </details>
             );
           })}
-        </section>
-
-        <div className="fin-stack">
-          <section className="card">
-            <h3>{t("period.title")}</h3>
+        
+      </SetRow>
+      <SetRow title={t("recurring.title")}><RecurringExpenses kinds={kinds} readOnly={readOnly} onChanged={onChanged} /></SetRow>
+      <SetRow title={t("investors.title")}><Investors readOnly={readOnly} reloadKey={revision} onOpen={onOpenInvestor} /></SetRow>
+      <SetRow title={t("period.title")} value={lock.closed_through ? t("period.closedThrough", { date: formatDate(lock.closed_through) }) : t("stock3.periodOpen")}>
             <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("period.hint")}</p>
             {lock.closed_through ? (
               <p style={{ margin: "0 0 12px", color: "var(--accent-ink)", fontWeight: 600 }}>
@@ -88,30 +96,24 @@ export default function SettingsTab({ settings, onSettings, lock, onLock, kinds,
                 {lock.closed_through && <button className="secondary" onClick={() => saveLock(null)}>{t("period.open_")}</button>}
               </div>
             )}
-          </section>
-
-          <section className="card">
-            <h3>{t("fin3.cargoDefault")}</h3>
+          
+      </SetRow>
+      <SetRow title={t("assetTax.title")}><AssetTaxSettings settings={settings} readOnly={readOnly} onSettings={onSettings} onChanged={onChanged} /></SetRow>
+      <SetRow title={t("fin3.cargoDefault")} value={t(`cargo.basis_${settings.cargo_basis}`)}>
             <Field style={{ margin: 0, maxWidth: 280 }} label={t("cargo.basis")} hint={t("fin3.cargoDefaultHint")}>
               <select value={settings.cargo_basis} disabled={readOnly} onChange={(e) => save("cargo_basis", e.target.value)}>
                 {["SUM", "AREA", "QTY"].map((b) => <option key={b} value={b}>{t(`cargo.basis_${b}`)}</option>)}
               </select>
             </Field>
-          </section>
-
-          <section className="card">
-            <h3>{t("finance.referralTitle")}</h3>
+          
+      </SetRow>
+      <SetRow title={t("finance.referralTitle")} value={Number(settings.referral_bonus) ? som(settings.referral_bonus) : "—"}>
             <Field style={{ margin: 0, maxWidth: 280 }} label={t("finance.referralBonus")} hint={t("finance.referralHint")}>
               <input type="number" inputMode="decimal" defaultValue={settings.referral_bonus ?? ""} disabled={readOnly}
                 onBlur={(e) => Number(e.target.value || 0) !== Number(settings.referral_bonus) && save("referral_bonus", Number(e.target.value || 0))} />
             </Field>
-          </section>
-        </div>
-      </div>
-
-      <Investors readOnly={readOnly} reloadKey={revision} onOpen={onOpenInvestor} />
-      <AssetTaxSettings settings={settings} readOnly={readOnly} onSettings={onSettings} onChanged={onChanged} />
-      <RecurringExpenses kinds={kinds} readOnly={readOnly} onChanged={onChanged} />
+          
+      </SetRow>
 
       {openKind && (
         <ExpenseKindModal

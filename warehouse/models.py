@@ -1237,6 +1237,10 @@ class Supply(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Указано ли, на чьи деньги куплен товар (D-237). Складовщик принимает товар,
+    # а денег не видит — такой приход ждёт, пока администратор назовёт участников.
+    funds_known = models.BooleanField(_("указано, чьи деньги"), default=True)
+
     class Meta:
         verbose_name = _("приходная накладная")
         verbose_name_plural = _("приходные накладные")
@@ -1539,12 +1543,12 @@ class PurchaseInvoice(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        verbose_name = _("счёт на оплату")
-        verbose_name_plural = _("счета на оплату")
+        verbose_name = _("заявка поставщику")
+        verbose_name_plural = _("заявки поставщикам")
         ordering = ["-issued_on", "-id"]
 
     def __str__(self) -> str:
-        return f"Счёт {self.label}"
+        return f"Заявка {self.label}"
 
     @property
     def label(self) -> str:

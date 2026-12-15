@@ -64,7 +64,7 @@ def pnl_rows(p) -> list[dict]:
 
 SECTION_LABELS = {
     chart.OPERATING: "Работа цеха", chart.INVESTING: "Вложения в оборудование",
-    chart.FINANCING: "Владелец, займы и инвесторы", chart.OUTSIDE: "Переводы и ввод остатков",
+    chart.FINANCING: "Владелец, займы и участники", chart.OUTSIDE: "Переводы и ввод остатков",
 }
 
 

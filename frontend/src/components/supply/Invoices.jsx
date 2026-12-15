@@ -128,14 +128,16 @@ export function PrintInvoice({ invoice, onClose }) {
 }
 
 /** Счета, по которым ждём товар. `onReceive(invoice)` открывает окно прихода. */
-export default function InvoicesPanel({ isAdmin, reloadKey, onNew, onEdit, onReceive, onChanged }) {
+export default function InvoicesPanel({ isAdmin, reloadKey, onNew, onNoInvoice, onEdit, onReceive, onChanged, onOpenSupply }) {
   const { t } = useTranslation();
   const { toast, confirm } = useUI();
   const unit = useUnit();
   const [rows, setRows] = useState(null);
   const [paying, setPaying] = useState(null);
   const [printing, setPrinting] = useState(null);
-  const load = () => api.get("/warehouse/purchase-invoices/").then((r) => setRows(r.data)).catch((e) => toast(apiError(e, t("common.error")), "error"));
+  const [done, setDone] = useState([]);
+  const load = () => Promise.all([api.get("/warehouse/purchase-invoices/"), api.get("/warehouse/purchase-invoices/", { params: { received: 1 } })])
+    .then(([a, b]) => { setRows(a.data); setDone(b.data); }).catch((e) => toast(apiError(e, t("common.error")), "error"));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [reloadKey]);
 
@@ -165,10 +167,13 @@ export default function InvoicesPanel({ isAdmin, reloadKey, onNew, onEdit, onRec
   return (
     <>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <p className="muted" style={{ fontSize: 13, margin: 0, maxWidth: "56ch" }}>{t(isAdmin ? "bills.hint" : "bills.hintKeeper")}</p>
-        {isAdmin && <button type="button" onClick={onNew}>+ {t("bills.doc")}</button>}
+        <h3 style={{ margin: 0 }}>{t("stock3.waiting")}</h3>
+        <span className="row" style={{ margin: 0, gap: 8 }}>
+          <button type="button" className={isAdmin ? "secondary" : ""} onClick={onNoInvoice}>{t("supplies.newNoInvoice")}</button>
+          {isAdmin && <button type="button" onClick={onNew}>+ {t("bills.doc")}</button>}
+        </span>
       </div>
-      {!rows.length && <p className="muted" style={{ margin: "28px 0", textAlign: "center" }}>{t("bills.empty")}</p>}
+      {!rows.length && <p className="muted" style={{ margin: "10px 0 0" }}>{t("bills.empty")}</p>}
       <div className="bill-list">
         {rows.map((inv) => (
           <article className="card bill" key={inv.id}>
@@ -199,6 +204,22 @@ export default function InvoicesPanel({ isAdmin, reloadKey, onNew, onEdit, onRec
           </article>
         ))}
       </div>
+      {done.length > 0 && (
+        <details className="rc-more">
+          <summary>{t("bills.history", { n: done.length })}</summary>
+          {done.map((inv) => (
+            <div className="bills-row" key={inv.id}>
+              <div>
+                <button type="button" className="ghost bills-link" onClick={() => onOpenSupply?.(inv.supply)}>{t("bills.n", { n: inv.label })}</button>
+                <span className="muted">{inv.supplier_name} · {formatDate(inv.issued_on)} · {inv.lines.map((ln) => `${ln.name} — ${formatNumber(ln.quantity, { max: 3 })} ${unit(ln)}`).join(", ")}</span>
+              </div>
+              <span className="badge ok">{t("bills.inStock", { date: formatDate(inv.received_on) })}</span>
+              {isAdmin && <strong className="bills-sum">{som(inv.total)}</strong>}
+              {isAdmin && <button type="button" className="ghost row-btn" onClick={() => setPrinting(inv)}>{t("bills.print")}</button>}
+            </div>
+          ))}
+        </details>
+      )}
       {paying && <PayInvoiceModal bill={paying} onClose={() => setPaying(null)} onPaid={load} />}
       {printing && <PrintInvoice invoice={printing} onClose={() => setPrinting(null)} />}
     </>

@@ -220,6 +220,24 @@ class ReceiptSerializer(serializers.ModelSerializer):
     # Часть `change_applied`, закрытая АВАНСОМ клиента (волна 2): в окне чека
     # «зачтено сдачей» и «из аванса» — разными строками.
     advance_applied = serializers.SerializerMethodField()
+    # По счёту (D-236): оплату ещё не подтвердили — не выручка; поручения.
+    awaits_payment = serializers.SerializerMethodField()
+    payment_orders = serializers.SerializerMethodField()
+
+    def get_awaits_payment(self, obj):
+        return (
+            obj.payment_method == Receipt.PaymentMethod.INVOICE and obj.revenue_recognized_at is None
+            and obj.status != Receipt.Status.CANCELLED
+        )
+
+    def get_payment_orders(self, obj):
+        if obj.payment_method != Receipt.PaymentMethod.INVOICE:
+            return []
+        return [
+            {"id": o.pk, "amount": o.amount, "paid_on": o.paid_on, "name": o.file.name.rsplit("/", 1)[-1],
+             "cancelled": o.payment_id is None}
+            for o in obj.payment_orders.all()
+        ]
 
     class Meta:
         model = Receipt
@@ -251,6 +269,8 @@ class ReceiptSerializer(serializers.ModelSerializer):
             "payment_reference",
             "payment_url",
             "payment_qr",
+            "awaits_payment",
+            "payment_orders",
             "cost_total",
             "margin",
             # Правила прайса заказа (2026-10-10).

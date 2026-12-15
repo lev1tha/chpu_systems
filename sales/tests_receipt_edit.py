@@ -248,7 +248,7 @@ class ReceiptFilterTests(APITestCase):
             amount_paid=Decimal("100"),
         )
         moment = day_to_moment(date.fromisoformat(day))
-        Receipt.objects.filter(pk=r.pk).update(created_at=moment, revenue_recognized_at=moment)
+        Receipt.objects.filter(pk=r.pk).update(created_at=moment, revenue_recognized_at=moment, sold_at=moment)
         r.refresh_from_db()
         return r
 

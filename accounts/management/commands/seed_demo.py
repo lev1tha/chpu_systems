@@ -176,7 +176,7 @@ def _backdate(receipt, moment):
     # Выручка и деньги — тем же днём: раньше двигались только чек и склад, и
     # демо-месяц стоял с выручкой 0, а Баланс не сходился ровно на
     # себестоимость демо-продаж (нашёл новый Баланс, 2026-12-15).
-    Receipt.objects.filter(pk=receipt.pk).update(created_at=moment, revenue_recognized_at=moment)
+    Receipt.objects.filter(pk=receipt.pk).update(created_at=moment, revenue_recognized_at=moment, sold_at=moment)
     InventoryLog.objects.filter(receipt=receipt).update(happened_at=moment)
     CashEntry.objects.filter(receipt=receipt).update(happened_on=timezone.localdate(moment))
 

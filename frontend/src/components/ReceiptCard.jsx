@@ -10,6 +10,7 @@ import GiveChangeModal from "./GiveChangeModal.jsx";
 import IssueItemsModal from "./IssueItemsModal.jsx";
 import Modal from "./Modal.jsx";
 import PayDebtModal from "./PayDebtModal.jsx";
+import PaymentOrderModal, { openOrderFile } from "./PaymentOrderModal.jsx";
 import PrintDocs from "./PrintDocs.jsx";
 import RefundModal from "./RefundModal.jsx";
 import ShelfPutModal from "./ShelfPutModal.jsx";
@@ -90,7 +91,7 @@ export default function ReceiptCard({ receipt, onClose, onChange }) {
   // остальные — в меню «…». Порядок — по частоте в цеху.
   const fulfil = !readOnly && receipt.has_service && !noMoreWork;
   const primary = [
-    hasDebt && !readOnly && live && { key: "pay", label: t("receipts.acceptPayment"), onClick: () => setPaying(true) },
+    hasDebt && !readOnly && live && { key: "pay", label: t(receipt.awaits_payment ? "order.confirmShort" : "receipts.acceptPayment"), onClick: () => setPaying(true) },
     fulfil && receipt.fulfillment_status === "PROCESSING" &&
       { key: "ready", className: "secondary", label: t("receipts.markReady"), onClick: () => setFulfillment("READY") },
     canIssue && { key: "issue", className: "secondary", label: t("issue.btn"), onClick: () => setIssuing(true) },
@@ -378,6 +379,15 @@ export default function ReceiptCard({ receipt, onClose, onChange }) {
             </span>
           </div>
         )}
+        {receipt.awaits_payment && (
+          <div className="crow"><span className="k">{t("order.revenue")}</span><span className="badge amber">{t("order.waitsConfirm")}</span></div>
+        )}
+        {(receipt.payment_orders || []).map((o) => (
+          <div className="crow" key={`order-${o.id}`}>
+            <span className="k">{t("order.one", { date: formatDate(o.paid_on) })}{o.cancelled ? ` · ${t("order.cancelled")}` : ""}</span>
+            <span>{som(o.amount)} <button type="button" className="ghost row-btn" onClick={() => openOrderFile(receipt.id, o.id).catch(() => toast(t("common.error"), "error"))}>{t("order.open")}</button></span>
+          </div>
+        ))}
         {hasDebt && (
           <div className="crow">
             <span className="k">{t("receipts.debt")}</span>
@@ -520,7 +530,10 @@ export default function ReceiptCard({ receipt, onClose, onChange }) {
         />
       )}
 
-      {paying && (
+      {paying && receipt.awaits_payment && (
+        <PaymentOrderModal receipt={receipt} onClose={() => setPaying(false)} onDone={(data) => { setPaying(false); onChange(data); }} />
+      )}
+      {paying && !receipt.awaits_payment && (
         <PayDebtModal
           receipt={receipt}
           onClose={() => setPaying(false)}

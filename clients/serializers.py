@@ -10,7 +10,7 @@ from .models import Client, ClientSettings
 # Продажа, которая состоялась: у неоплаченного онлайн-счёта выручка не признана
 # (D-7, D-37 — «не выручка, не долг, нигде не числится»), и в сумму покупок
 # клиента он входить не должен.
-RECOGNIZED = Q(revenue_recognized_at__isnull=False)
+RECOGNIZED = Q(sold_at__isnull=False)
 
 
 # Телефон: короче девяти цифр это не номер, длиннее пятнадцати (E.164) — тоже.
@@ -471,7 +471,7 @@ class ClientDetailSerializer(ClientSerializer):
                 # Дата признания выручки: пусто у неоплаченного онлайн-счёта —
                 # он не продажа и не долг (D-7). Акт сверки берёт в долг и
                 # обороты только заказы с этой датой.
-                "revenue_recognized_at": r.revenue_recognized_at,
+                "revenue_recognized_at": r.sold_at,
                 "debt": r.debt,
                 "change_due": r.change_due,
                 "items": items,

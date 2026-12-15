@@ -1390,11 +1390,11 @@ class SupplySerializer(_NumbersMixin, serializers.ModelSerializer):
             "total_cost", "discrepancy", "debt", "paid_total", "paid_cash", "overpaid",
             "total_foreign", "paid_foreign", "debt_foreign", "returned_after", "period_closed",
             "payments", "returns", "possible_duplicate_of",
-            "cargos", "cargo_total", "landed_total", "stakes",
+            "cargos", "cargo_total", "landed_total", "stakes", "funds_known",
             "cargo_for", "cargo_for_number", "cargo_amount", "cargo_basis",
             "created_by", "created_by_name", "created_at",
         ]
-        read_only_fields = ["created_by", "created_at", "cargo_for", "cargo_amount", "cargo_basis"]
+        read_only_fields = ["created_by", "created_at", "cargo_for", "cargo_amount", "cargo_basis", "funds_known"]
 
     def get_possible_duplicate_of(self, obj):
         return (self.context.get("dupes") or {}).get(obj.id)

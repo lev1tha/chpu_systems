@@ -22,7 +22,8 @@ import { looksLikeTable, money2, parseNumber, parseTable } from "../../utils/pas
 import CargoFields, { cargoPayload, emptyCargo } from "../../components/supply/CargoFields.jsx";
 import InvoicesPanel from "../../components/supply/Invoices.jsx";
 import StakesEditor, { stakesPayload, stakesProblem } from "../../components/supply/StakesEditor.jsx";
-import SupplyMoney from "../../components/supply/SupplyMoney.jsx";
+import { PayState } from "../../components/supply/Invoices.jsx";
+import SupplyMoney, { SupplyHead, SupplyLines } from "../../components/supply/SupplyMoney.jsx";
 import { Segmented } from "../../components/finance/common.jsx";
 import Tabs from "../../components/Tabs.jsx";
 import Field, { focusFirstInvalid } from "../../components/Field.jsx";
@@ -52,7 +53,9 @@ function lineQuantity(line, material) {
   return n(line.width) * n(line.height) * n(line.sheet_count);
 }
 
-export default function Supplies({ embedded = false }) {
+// `view` — вкладка «Склада»: "docs" (счета и приходы) или "suppliers". У
+// складовщика страница своя, с переключателем «Счета и приходы» / «Отход».
+export default function Supplies({ embedded = false, view }) {
   const { t } = useTranslation();
   const { toast, confirm } = useUI();
   const { isAdmin, seesMoney } = useAuth();
@@ -63,7 +66,7 @@ export default function Supplies({ embedded = false }) {
   // Второй раздел экрана — ОТХОД (брак): те же мерки, что у прихода, но в
   // минус. Стоит рядом с приёмкой, потому что брак видит тот, кто принимает
   // товар и стоит у станка, — складовщик.
-  const [section, setSection] = useState(() => (supplierId ? "suppliers" : "invoices"));
+  const [section, setSection] = useState(() => view || (supplierId ? "suppliers" : "docs"));
   const [invoicesKey, setInvoicesKey] = useState(0);
   const [waste, setWaste] = useState([]);
   const [wasteOpen, setWasteOpen] = useState(false);
@@ -125,14 +128,14 @@ export default function Supplies({ embedded = false }) {
   function openInvoice(inv, mode) {
     setShowProblems(false);
     setDraft({
-      ...inv.form, mode, invoice: { id: inv.id, label: inv.label, paid: Number(inv.paid) },
+      ...inv.form, stakes: null, funds: null, mode, invoice: { id: inv.id, label: inv.label, paid: Number(inv.paid) },
       received_on: mode === "invoice" ? inv.issued_on : today(), pay: null, paid_amount: "", more: false,
     });
   }
   function startDraft(mode = "supply") {
     setShowProblems(false);
     setDraft({
-      mode, invoice: null,
+      mode, invoice: null, funds: null,
       number: "", supplier: "", received_on: today(), stated_total: "",
       // Счёт по умолчанию — наличные: сервер не принимает оплату без счёта
       // (она не попадала в кассу), а «забыл выбрать» хуже, чем лишний щелчок.
@@ -247,6 +250,11 @@ export default function Supplies({ embedded = false }) {
     if (!filled.length) {
       setShowProblems(true);
       toast(t("supplies.needLines"), "error");
+      return;
+    }
+    if (isAdmin && !isInvoice && !draft.is_opening && !draft.funds) {
+      setShowProblems(true);
+      toast(t("stock3.whoseNeeded"), "error");
       return;
     }
     if (isInvoice && !draft.supplier) {
@@ -439,86 +447,45 @@ export default function Supplies({ embedded = false }) {
     }
   }
 
+  const payCount = open ? (open.payments || []).length + (Number(open.paid_amount) > 0 ? 1 : 0) : 0;
+  const state = (r) => (Number(r.debt) <= 0 ? "PAID" : Number(r.paid_total) > 0 ? "PART" : "UNPAID");
   const columns = [
     {
       key: "number",
-      label: t("supplies.number"),
+      label: t("supplies.docTitle"),
       render: (r) => (
         <>
-          <strong>{r.number || `#${r.id}`}</strong>
+          <button type="button" className="ghost mat-open" onClick={(e) => { e.stopPropagation(); setOpen(r); }}>{r.number || `#${r.id}`}</button>
           {r.is_opening ? <span className="badge" style={{ marginLeft: 6 }}>{t("supplies.openingBadge")}</span> : null}
-          {r.currency && r.currency !== "KGS" ? <span className="badge" style={{ marginLeft: 6 }}>{r.currency}</span> : null}
           {r.possible_duplicate_of ? (
-            <span className="badge warn" style={{ marginLeft: 6 }} title={t("supplies.dupeHint", { n: r.possible_duplicate_of })}>
-              {t("supplies.dupeBadge")}
-            </span>
+            <span className="badge warn" style={{ marginLeft: 6 }} title={t("supplies.dupeHint", { n: r.possible_duplicate_of })}>{t("supplies.dupeBadge")}</span>
           ) : null}
-          {r.note ? <div className="muted" style={{ fontSize: 12 }}>{r.note}</div> : null}
+          {/* Сошлось с бумагой — молчим; разошлось — видно в списке. */}
+          {isAdmin && r.stated_total != null && Number(r.discrepancy) !== 0 ? (
+            <span className="badge red" style={{ marginLeft: 6 }}>{t("supplies.diff")} {Number(r.discrepancy) > 0 ? "+" : ""}{formatNumber(r.discrepancy, { max: 2 })}</span>
+          ) : null}
+          {isAdmin && !r.funds_known && !r.is_opening ? <span className="badge red" style={{ marginLeft: 6 }}>{t("stock3.whoseUnknown")}</span> : null}
+          <div className="muted" style={{ fontSize: 12 }}>{[r.supplier_name, formatDate(r.received_on)].filter(Boolean).join(" · ")}</div>
         </>
       ),
     },
-    { key: "received_on", label: t("supplies.date"), render: (r) => formatDate(r.received_on) },
-    { key: "supplier_name", label: t("supplies.supplier"), render: (r) => r.supplier_name || <span className="muted">—</span> },
-    { key: "lines", label: t("supplies.positions"), render: (r) => r.lines.length },
-    // Закупочные цены, суммы и долг — администратору; складовщик принимает товар
-    // (сервер всё равно отдаёт ему пустые поля).
+    { key: "lines", label: t("checkout.material"), render: (r) => <span className="sup-what">{r.lines.map((l) => l.material_name).join(", ") || "—"}</span> },
     ...(isAdmin
       ? [
-          { key: "total_cost", label: t("supplies.total"), render: (r) => som(r.total_cost) },
-          {
-            key: "discrepancy",
-            label: t("supplies.diff"),
-            // Ради этой колонки документ и заведён: сошлось с бумагой или нет.
-            render: (r) =>
-              r.stated_total == null ? (
-                <span className="muted">—</span>
-              ) : Number(r.discrepancy) === 0 ? (
-                <span className="badge ok">{t("supplies.matches")}</span>
-              ) : (
-                <span style={{ color: "var(--danger-ink)", fontWeight: 600 }}>
-                  {Number(r.discrepancy) > 0 ? "+" : ""}{formatNumber(r.discrepancy, { max: 2 })}
-                </span>
-              ),
-          },
+          { key: "total_cost", label: t("supplies.sumShort"), render: (r) => <strong style={{ whiteSpace: "nowrap" }}>{som(r.total_cost)}</strong> },
           {
             key: "debt",
-            label: t("supplies.debt"),
-            render: (r) =>
-              r.is_opening ? (
-                <span className="muted">—</span>
-              ) : Number(r.debt) > 0 ? (
-                <span style={{ color: "var(--danger-ink)", fontWeight: 600 }}>
-                  {som(r.debt)}
-                  {r.debt_foreign != null && Number(r.debt_foreign) > 0 ? (
-                    <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>
-                      {formatNumber(r.debt_foreign, { max: 2 })} {r.currency}
-                    </div>
-                  ) : null}
-                </span>
-              ) : Number(r.overpaid) > 0 ? (
-                <span className="badge ok" title={t("supplies.creditHint")}>{t("supplies.credit", { sum: som(r.overpaid) })}</span>
-              ) : (
-                <span className="badge ok">{t("supplies.paid")}</span>
-              ),
+            label: t("stock3.payment"),
+            render: (r) => (r.is_opening ? <span className="muted">—</span> : Number(r.overpaid) > 0 ? (
+              <span className="badge ok" title={t("supplies.creditHint")}>{t("supplies.credit", { sum: som(r.overpaid) })}</span>
+            ) : <PayState value={state(r)} />),
           },
         ]
       : []),
-    {
-      key: "actions",
-      label: "",
-      render: (r) => (
-        <button className="secondary row-btn" onClick={() => setOpen(r)}>
-          {t("supplies.openDoc")}
-        </button>
-      ),
-    },
   ];
 
-  const totalDebt = rows.reduce((s, r) => s + Number(r.debt || 0), 0);
-  // Карточку поставщика (сальдо, платежи) видит тот, кому открыты деньги.
   const sections = [
-    { key: "invoices", label: t("bills.tab") },
-    { key: "intake", label: t("waste.tabIntake") },
+    { key: "docs", label: t("stock3.tab.supplies") },
     { key: "waste", label: t("waste.tabWaste") },
     ...(seesMoney ? [{ key: "suppliers", label: t("suppliers.tab") }] : []),
   ];
@@ -559,68 +526,19 @@ export default function Supplies({ embedded = false }) {
           складовщик; раньше у него этого экрана не было вовсе. */}
       {!embedded && <h1>{t("nav.supply")}</h1>}
       {/* Приход и отход — два раздела одного экрана: мерки одни, знак разный. */}
-      <Tabs
-        id="supplies"
-        panel={false}
-        label={t("nav.supply")}
-        style={{ marginTop: 0 }}
-        value={section}
-        onChange={setSection}
-        tabs={sections}
-      />
+      {!view && <Tabs id="supplies" panel={false} className="tabs-line" label={t("nav.supply")} value={section} onChange={setSection} tabs={sections} />}
 
-      {section === "invoices" && (
-        <InvoicesPanel isAdmin={isAdmin} reloadKey={invoicesKey} onNew={() => startDraft("invoice")} onChanged={load}
-          onEdit={(inv) => openInvoice(inv, "invoice")} onReceive={(inv) => openInvoice(inv, "supply")} />
-      )}
-
-      {section === "intake" && (
+      {section === "docs" && (
         <>
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-            <p className="muted" style={{ fontSize: 13, margin: 0, maxWidth: "60ch" }}>
-              {t("supplies.hint")}
-            </p>
-            <div className="row" style={{ gap: 8, margin: 0 }}>
-              {/* Список накладных файлом для Excel (XL-06): все, не только 100 на экране. */}
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => downloadFile("/warehouse/supplies/", { export: "csv" }, "nakladnye.csv")}
-              >
-                {t("stock2.toExcel")}
-              </button>
-              <button onClick={() => startDraft()}>+ {t("supplies.newNoInvoice")}</button>
-            </div>
+          <InvoicesPanel isAdmin={isAdmin} reloadKey={invoicesKey} onNew={() => startDraft("invoice")} onChanged={load}
+            onEdit={(inv) => openInvoice(inv, "invoice")} onReceive={(inv) => openInvoice(inv, "supply")}
+            onNoInvoice={() => startDraft()} onOpenSupply={(id) => api.get(`/warehouse/supplies/${id}/`).then((r) => setOpen(r.data)).catch(() => {})} />
+          <div className="sup-sec-head" style={{ margin: "26px 0 8px" }}>
+            <h3 style={{ margin: 0 }}>{t("stock3.inStock")}</h3>
+            {/* Все приходы файлом, не только 100 на экране (XL-06). */}
+            <button type="button" className="ghost" onClick={() => downloadFile("/warehouse/supplies/", { export: "csv" }, "nakladnye.csv")}>{t("stock2.toExcel")}</button>
           </div>
-
-          <div className="stat-grid" style={{ margin: "14px 0" }}>
-            <div className="stat">
-              <div className="label">{t("supplies.statDocs")}</div>
-              <div className="value">{rows.length}</div>
-            </div>
-            {isAdmin && (
-              <>
-                <div className="stat">
-                  <div className="label">{t("supplies.statSum")}</div>
-                  <div className="value">
-                    {som(rows.filter((r) => !r.is_opening).reduce((s, r) => s + Number(r.total_cost || 0), 0))}
-                  </div>
-                </div>
-                <div className="stat">
-                  <div className="label">{t("supplies.statDebt")}</div>
-                  <div className="value" style={totalDebt > 0 ? { color: "var(--danger-ink)" } : undefined}>
-                    {som(totalDebt)}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          <DataTable
-            columns={columns}
-            rows={rows}
-            rowClass={(r) => (r.possible_duplicate_of ? "warn" : "")}
-          />
+          <DataTable columns={columns} rows={rows} onRowClick={setOpen} rowClass={(r) => (r.possible_duplicate_of ? "warn" : "")} />
         </>
       )}
 
@@ -682,17 +600,17 @@ export default function Supplies({ embedded = false }) {
       {/* --- Просмотр накладной --- */}
       {open && (
         <Modal
-          wide
+          wide="mid"
           title={`${t("supplies.docTitle")} ${open.number || `#${open.id}`}`}
           onClose={() => setOpen(null)}
           footer={
             <>
-              <button className="secondary" onClick={() => setPrinting(open)}>
-                <Icon name="printer" size={16} /> {t("print.print")}
-              </button>
               {isAdmin && !open.is_opening && Number(open.debt) > 0 && (
                 <button onClick={() => setPaying(open)}>{t("supplies.payBtn")}</button>
               )}
+              <button className="secondary" onClick={() => setPrinting(open)}>
+                <Icon name="printer" size={16} /> {t("print.print")}
+              </button>
               {isAdmin && !open.is_opening && (
                 <button className="secondary" onClick={() => setReturning(open)}>{t("supplies.returnBtn")}</button>
               )}
@@ -704,6 +622,67 @@ export default function Supplies({ embedded = false }) {
             </>
           }
         >
+          {isAdmin ? <SupplyHead supply={open} /> : <p className="muted" style={{ margin: 0 }}>{[open.supplier_name, formatDate(open.received_on)].filter(Boolean).join(" · ")}</p>}
+          <SupplyLines supply={open} money={isAdmin} onFix={isAdmin ? setFixing : undefined} />
+          {isAdmin && !open.is_opening && (
+            <SupplyMoney supply={open} readOnly={false} onChanged={(s) => { setOpen(s); load(); }} />
+          )}
+          {isAdmin && !open.is_opening && (
+            <details className="rc-more">
+              <summary>{t("supplies.paymentsTitle")}{payCount ? ` · ${payCount}` : ""}</summary>
+              {Number(open.paid_amount) > 0 && (
+                <div className="crow">
+                  <span className="k">{t("supplies.legacyPaid")}</span>
+                  <span>
+                    {som(open.paid_amount)}{open.paid_account ? ` · ${t(`suppliersDebt.${open.paid_account === "CASH" ? "cash" : "bank"}`)}` : ""}
+                    {/* Оплата при приёмке — в сомах; в валюте накладной это
+                        столько по её курсу (RU-N16). */}
+                    {open.currency !== "KGS" && Number(open.rate) > 0
+                      ? ` · ≈ ${formatNumber(Number(open.paid_amount) / Number(open.rate), { max: 2 })} ${open.currency} ${t("supplies.atRate", { rate: formatNumber(open.rate, { max: 4 }) })}`
+                      : ""}
+                  </span>
+                </div>
+              )}
+              {(open.payments || []).map((p) => (
+                <div key={p.id} className="crow">
+                  <span className="k">
+                    {formatDate(p.paid_on)} · {p.kind_label}
+                    {p.note ? ` · ${p.note}` : ""}
+                  </span>
+                  <span>
+                    {som(p.amount)}
+                    {p.account ? ` · ${t(`suppliersDebt.${p.account === "CASH" ? "cash" : "bank"}`)}` : ""}
+                    {p.amount_fc != null ? ` · ${formatNumber(p.amount_fc, { max: 2 })} ${p.currency} ${t("supplies.atRate", { rate: formatNumber(p.rate, { max: 4 }) })}` : ""}
+                    {Number(p.fx_diff) !== 0 ? ` · ${t("supplies.fxDiff")} ${Number(p.fx_diff) > 0 ? "+" : ""}${formatNumber(p.fx_diff, { max: 2 })}` : ""}
+                    {" "}
+                    <button className="ghost row-danger" aria-label={t("common.delete")} onClick={() => deletePayment(p)}>
+                      <Icon name="trash" size={14} />
+                    </button>
+                  </span>
+                </div>
+              ))}
+              {!Number(open.paid_amount) && !(open.payments || []).length && (
+                <p className="muted" style={{ fontSize: 13, margin: "4px 0" }}>{t("supplies.noPayments")}</p>
+              )}
+              {(open.returns || []).length > 0 && (
+                <>
+                  <h3 style={{ margin: "16px 0 6px" }}>{t("supplies.returnsTitle")}</h3>
+                  {open.returns.map((r) => (
+                    <div key={r.id} className="crow">
+                      <span className="k">{formatDate(r.returned_on)} · {r.lines.map((l) => l.label).join("; ")}</span>
+                      <span>
+                        −{som(r.amount)}
+                        {Number(r.refund) > 0 ? ` · ${t("supplies.refunded", { sum: som(r.refund) })}` : ` · ${t("supplies.kept")}`}
+                      </span>
+                    </div>
+                  ))}
+                </>
+              )}
+            </details>
+          )}
+          {isAdmin && (
+            <details className="rc-more">
+              <summary>{t("stock3.details")}</summary>
           <div className="crow">
             <span className="k">{t("supplies.date")}</span>
             {isAdmin ? (
@@ -801,106 +780,9 @@ export default function Supplies({ embedded = false }) {
             </>
           )}
 
-          {/* Пять колонок на телефон не влезают — прокручиваем таблицу, а не
-              выталкиваем за экран саму модалку. */}
-          <div className="table-scroll" style={{ marginTop: 14 }}>
-          <table className="table plain-table">
-            <thead>
-              <tr>
-                <th>{t("common.name")}</th>
-                <th>{t("supplies.received")}</th>
-                {isAdmin && <th>{t("supplies.lineCost")}</th>}
-                {isAdmin && <th>{t("supplies.unitCost")}</th>}
-                <th>{t("supply.rollCode")}</th>
-                {isAdmin && <th />}
-              </tr>
-            </thead>
-            <tbody>
-              {open.lines.map((l) => (
-                <tr key={l.id}>
-                  <td><strong>{l.material_name}</strong></td>
-                  <td>{q2(l.quantity)} {l.unit}</td>
-                  {isAdmin && (
-                    <td>
-                      {som(l.cost)}
-                      {l.cost_fc != null && open.currency !== "KGS" ? (
-                        <div className="muted" style={{ fontSize: 12 }}>{formatNumber(l.cost_fc, { max: 2 })} {open.currency}</div>
-                      ) : null}
-                    </td>
-                  )}
-                  {isAdmin && <td>{q2(l.unit_cost)} <span className="muted">{"сом"}/{l.unit}</span></td>}
-                  <td className="muted">{l.code || "—"}</td>
-                  {isAdmin && (
-                    <td>
-                      <button className="secondary row-btn" onClick={() => setFixing(l)}>
-                        {t("lotFix.button")}
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-          {isAdmin && !open.is_opening && (
-            <SupplyMoney supply={open} readOnly={false} onChanged={(s) => { setOpen(s); load(); }} />
+              <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>{t("supplies.editHint")}</p>
+            </details>
           )}
-          {isAdmin && !open.is_opening && (
-            <>
-              <h3 style={{ margin: "16px 0 6px" }}>{t("supplies.paymentsTitle")}</h3>
-              {Number(open.paid_amount) > 0 && (
-                <div className="crow">
-                  <span className="k">{t("supplies.legacyPaid")}</span>
-                  <span>
-                    {som(open.paid_amount)}{open.paid_account ? ` · ${t(`suppliersDebt.${open.paid_account === "CASH" ? "cash" : "bank"}`)}` : ""}
-                    {/* Оплата при приёмке — в сомах; в валюте накладной это
-                        столько по её курсу (RU-N16). */}
-                    {open.currency !== "KGS" && Number(open.rate) > 0
-                      ? ` · ≈ ${formatNumber(Number(open.paid_amount) / Number(open.rate), { max: 2 })} ${open.currency} ${t("supplies.atRate", { rate: formatNumber(open.rate, { max: 4 }) })}`
-                      : ""}
-                  </span>
-                </div>
-              )}
-              {(open.payments || []).map((p) => (
-                <div key={p.id} className="crow">
-                  <span className="k">
-                    {formatDate(p.paid_on)} · {p.kind_label}
-                    {p.note ? ` · ${p.note}` : ""}
-                  </span>
-                  <span>
-                    {som(p.amount)}
-                    {p.account ? ` · ${t(`suppliersDebt.${p.account === "CASH" ? "cash" : "bank"}`)}` : ""}
-                    {p.amount_fc != null ? ` · ${formatNumber(p.amount_fc, { max: 2 })} ${p.currency} ${t("supplies.atRate", { rate: formatNumber(p.rate, { max: 4 }) })}` : ""}
-                    {Number(p.fx_diff) !== 0 ? ` · ${t("supplies.fxDiff")} ${Number(p.fx_diff) > 0 ? "+" : ""}${formatNumber(p.fx_diff, { max: 2 })}` : ""}
-                    {" "}
-                    <button className="ghost row-danger" aria-label={t("common.delete")} onClick={() => deletePayment(p)}>
-                      <Icon name="trash" size={14} />
-                    </button>
-                  </span>
-                </div>
-              ))}
-              {!Number(open.paid_amount) && !(open.payments || []).length && (
-                <p className="muted" style={{ fontSize: 13, margin: "4px 0" }}>{t("supplies.noPayments")}</p>
-              )}
-              {(open.returns || []).length > 0 && (
-                <>
-                  <h3 style={{ margin: "16px 0 6px" }}>{t("supplies.returnsTitle")}</h3>
-                  {open.returns.map((r) => (
-                    <div key={r.id} className="crow">
-                      <span className="k">{formatDate(r.returned_on)} · {r.lines.map((l) => l.label).join("; ")}</span>
-                      <span>
-                        −{som(r.amount)}
-                        {Number(r.refund) > 0 ? ` · ${t("supplies.refunded", { sum: som(r.refund) })}` : ` · ${t("supplies.kept")}`}
-                      </span>
-                    </div>
-                  ))}
-                </>
-              )}
-            </>
-          )}
-          <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>
-            {t("supplies.editHint")}
-          </p>
         </Modal>
       )}
 
@@ -1104,7 +986,14 @@ export default function Supplies({ embedded = false }) {
                     )}
                   </section>
                 ) : <button type="button" className="pill" onClick={() => setField("cargo")(emptyCargo())}>+ {t("cargo.short")}</button>}
-                <StakesEditor compact value={draft.stakes} onChange={setField("stakes")} total={goodsSom + cargoSom} lines={landedLines} />
+                {/* Участник — только когда товар на складе: в счёте его нет (D-232). */}
+                {!isInvoice && (
+                  <section className={`sup-sec${showProblems && !draft.funds ? " sup-need" : ""}`} style={{ order: -1 }}>
+                    <StakesEditor value={draft.stakes} chosen={draft.funds} onChoose={setField("funds")} onChange={setField("stakes")}
+                      total={goodsSom + cargoSom} lines={landedLines} />
+                    {!draft.funds && <p className={showProblems ? "field-error" : "muted"} style={{ margin: "8px 0 0", fontSize: 13 }}>{t("stock3.whoseNeeded")}</p>}
+                  </section>
+                )}
                 {draft.pay ? (
                   <section className="sup-sec">
                     <div className="sup-sec-head">

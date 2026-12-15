@@ -26,6 +26,7 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
     supplier_inn = serializers.CharField(source="supplier.inn", read_only=True)
     supplier_phone = serializers.CharField(source="supplier.phone", read_only=True)
     label = serializers.CharField(read_only=True)
+    received_on = serializers.DateField(source="supply.received_on", read_only=True, default=None)
     paid = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
     left = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
     lines = serializers.SerializerMethodField()
@@ -34,7 +35,7 @@ class PurchaseInvoiceSerializer(serializers.ModelSerializer):
         model = PurchaseInvoice
         fields = [
             "id", "number", "label", "supplier", "supplier_name", "supplier_inn", "supplier_phone", "issued_on",
-            "currency", "rate", "total", "total_fc", "paid", "left", "note", "lines", "form", "supply", "created_at",
+            "currency", "rate", "total", "total_fc", "paid", "left", "note", "lines", "form", "supply", "received_on", "created_at",
         ]
         read_only_fields = fields
 
@@ -80,9 +81,11 @@ class PurchaseInvoiceViewSet(viewsets.ModelViewSet):
         return super().get_permissions()
 
     def get_queryset(self):
-        qs = PurchaseInvoice.objects.select_related("supplier").prefetch_related("payments")
+        qs = PurchaseInvoice.objects.select_related("supplier", "supply").prefetch_related("payments")
         if self.action == "list":
-            qs = qs.filter(supply__isnull=self.request.query_params.get("received") != "1")
+            # Заявки — история: `?received=1` — уже на складе, `?all=1` — все (D-237).
+            if self.request.query_params.get("all") != "1":
+                qs = qs.filter(supply__isnull=self.request.query_params.get("received") != "1")
             search = (self.request.query_params.get("search") or "").strip()
             if search:
                 qs = qs.filter(Q(number__icontains=search) | Q(supplier__name__icontains=search))
@@ -91,7 +94,7 @@ class PurchaseInvoiceViewSet(viewsets.ModelViewSet):
     def _save(self, request, invoice=None):
         day = _parse_day(request.data.get("issued_on"))
         if day is False:
-            return Response({"detail": "Некорректная дата счёта."}, status=BAD)
+            return Response({"detail": "Некорректная дата заявки."}, status=BAD)
         pay = request.data.get("pay") or None
         try:
             with transaction.atomic():
@@ -102,8 +105,8 @@ class PurchaseInvoiceViewSet(viewsets.ModelViewSet):
             return Response({"detail": str(exc)}, status=BAD)
         AuditLog.record(
             request.user,
-            f"Счёт на оплату {saved.label} от {saved.supplier.name}: {saved.total} сом"
-            + (" — исправлен" if invoice else "") + (", оплачен сразу" if pay and not invoice else ""),
+            f"Заявка поставщику {saved.label} от {saved.supplier.name}: {saved.total} сом"
+            + (" — исправлена" if invoice else "") + (", оплачена сразу" if pay and not invoice else ""),
         )
         return self._fresh(saved, status.HTTP_200_OK if invoice else status.HTTP_201_CREATED)
 
@@ -119,8 +122,8 @@ class PurchaseInvoiceViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         invoice = self.get_object()
         if invoice.supply_id:
-            return Response({"detail": "Товар по счёту уже принят — отмените приход."}, status=BAD)
-        text = f"Счёт на оплату {invoice.label} от {invoice.supplier.name} на {invoice.total} сом удалён"
+            return Response({"detail": "Товар по заявке уже на складе — отмените приход."}, status=BAD)
+        text = f"Заявка поставщику {invoice.label} от {invoice.supplier.name} на {invoice.total} сом удалена"
         if invoice.paid:
             text += f"; оплаченные {invoice.paid} сом остались авансом у поставщика"
         invoice.delete()
@@ -142,7 +145,7 @@ class PurchaseInvoiceViewSet(viewsets.ModelViewSet):
             return Response({"detail": str(exc)}, status=BAD)
         AuditLog.record(
             request.user,
-            f"Оплачен счёт {invoice.label} от {invoice.supplier.name}: {payment.amount} сом, "
+            f"Оплачена заявка {invoice.label}, {invoice.supplier.name}: {payment.amount} сом, "
             f"{payment.get_account_display()}, {payment.paid_on:%d.%m.%Y}",
         )
         return self._fresh(invoice)
@@ -155,13 +158,15 @@ class PurchaseInvoiceViewSet(viewsets.ModelViewSet):
             return Response({"detail": "Некорректная дата прихода."}, status=BAD)
         ensure_open(day or timezone.localdate(), "Принять товар этой датой")
         try:
-            supply = receive_invoice(invoice, day=day, user=request.user)
+            supply = receive_invoice(
+                invoice, day=day, user=request.user,
+                own_money=request.user.is_admin_role and bool(request.data.get("own_money")))
         except SupplyError as exc:
             return Response({"detail": str(exc)}, status=BAD)
         supply = Supply.objects.get(pk=supply.pk)
         AuditLog.record(
             request.user,
-            f"Товар по счёту {invoice.label} от {invoice.supplier.name} принят на склад: "
+            f"Товар по заявке {invoice.label} от {invoice.supplier.name} принят на склад: "
             f"{supply.lines.count()} поз. на {supply.total_cost} сом",
         )
         return Response({"supply": supply.pk}, status=status.HTTP_201_CREATED)

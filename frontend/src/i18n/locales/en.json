@@ -64,13 +64,16 @@
     "staff": "Staff",
     "payroll": "Payroll",
     "openingBalances": "Opening balances",
-    "shelf": "Leftover shelf"
+    "shelf": "Leftover shelf",
+    "approvals": "Approvals",
+    "goods": "Purchases"
   },
   "roles": {
     "admin": "Administrator",
     "storekeeper": "Storekeeper",
     "customer": "Customer",
-    "accountant": "Accountant"
+    "accountant": "Accountant",
+    "investor": "Investor"
   },
   "login": {
     "title": "Sign in",
@@ -736,7 +739,8 @@
     "rulesMinimum": "Line minimum",
     "warnBelowCost": "“{{name}}”: the line sold for {{sum}} — below cost.",
     "addRulesNote": "Catalogue amount; the order's rules will apply: {{rules}}.",
-    "wasteMeasureSHELF": "From shelf"
+    "wasteMeasureSHELF": "From shelf",
+    "invoice": "On invoice"
   },
   "receipts": {
     "title": "Receipts",
@@ -1418,7 +1422,10 @@
     "actOpeningPaymentCancelled": "Opening-debt payment cancelled",
     "actOpeningWriteOffCancelled": "Opening-debt write-off cancelled",
     "actPaymentCancelled": "Payment cancelled, order No. {{n}}",
-    "actWriteOffCancelled": "Write-off cancelled, order No. {{n}}"
+    "actWriteOffCancelled": "Write-off cancelled, order No. {{n}}",
+    "docInvoice": "Payment invoice",
+    "payer": "Payer",
+    "paidAlready": "already paid {{sum}}"
   },
   "supplies": {
     "newDoc": "New receipt",
@@ -1517,7 +1524,7 @@
     "paidNow": "Paid now",
     "todayMore": "Today, in som · change",
     "cancelWithCargo": "Its {{sum}} cargo will be cancelled too. If it was paid, the money goes back to the same account.",
-    "newNoInvoice": "Receipt without invoice",
+    "newNoInvoice": "Receipt without order",
     "dateMore": "{{date}} · change"
   },
   "waste": {
@@ -2086,7 +2093,8 @@
     "account": "Account",
     "accountHint": "Orders placed under this login count as this employee's output.",
     "noAccount": "no account",
-    "toPayroll": "Payroll"
+    "toPayroll": "Payroll",
+    "roleHint_INVESTOR": "Sees purchases, stock and finance, changes nothing. Once added, every stock and finance change (except sales) waits for their consent."
   },
   "payroll": {
     "title": "Payroll",
@@ -3060,7 +3068,9 @@
       "bal_retained": "Retained earnings",
       "bal_withdrawals": "Owner withdrawals",
       "bal_other": "Other cash movements",
-      "pnl_tax": "Tax"
+      "pnl_tax": "Tax",
+      "bal_shipped": "Goods handed over on unpaid invoices",
+      "bal_unconfirmed": "Invoice sales: revenue awaiting payment"
     },
     "bridge": {
       "net_profit": "Net profit",
@@ -3076,7 +3086,8 @@
       "capex": "Equipment purchases",
       "financing": "Owner, loans and investors",
       "other": "Other cash movements",
-      "unexplained": "Unexplained"
+      "unexplained": "Unexplained",
+      "unconfirmed": "Sold on invoice, payment not confirmed"
     }
   },
   "cargo": {
@@ -3123,7 +3134,7 @@
     "lotTotal": "Lot total",
     "fullUnit": "Cost / unit",
     "whose": "Whose money",
-    "whoseMoney": "Whose money?",
+    "whoseMoney": "Whose money bought the goods?",
     "likeSupply": "as the supply",
     "own": "own shares",
     "ownShares": "own shares",
@@ -3146,14 +3157,15 @@
     "state_SELLING": "selling",
     "state_QUEUE": "queued",
     "fixTitle": "Correct a receipt",
-    "short": "Cargo"
+    "short": "Cargo",
+    "onlyMineFull": "All the owner's money"
   },
   "investors": {
-    "simpleRule": "Standard terms: gets their share of every sale, capital and profit.",
+    "simpleRule": "The share is worked out automatically: their part of the money in goods sold is their part of net profit.",
     "more": "Other terms: interest, guarantee, commission",
-    "title": "Investors and shares",
+    "title": "Equity participants",
     "hint": "Whose money bought the lots and how much to return. Shares are set in the supply, the payout rule here.",
-    "add": "New investor",
+    "add": "New participant",
     "who": "Participant",
     "name": "Name",
     "phone": "Phone",
@@ -3161,12 +3173,13 @@
     "rule": "Payout rule",
     "ruleHint": "Pick a preset or adjust the fields below.",
     "preset": {
-      "SHARE": "By share, from every sale",
+      "SHARE": "Profit per sale",
       "CAPITAL_FIRST": "Capital first, then profit",
       "LOAN": "Fixed 3% a month, no profit share",
       "GUARANTEE": "Share, at least 2% a month",
       "HALF": "Profit split in half",
-      "COMMISSION": "Share minus 20% shop commission"
+      "COMMISSION": "Share minus 20% shop commission",
+      "NET": "Net profit"
     },
     "order": "Return order",
     "orderProRata": "together with profit",
@@ -3199,13 +3212,16 @@
     "restore": "Restore",
     "deleteConfirm": "Delete “{{name}}”?",
     "showArchived": "Show hidden",
-    "hideArchived": "Hide archived"
+    "hideArchived": "Hide archived",
+    "netRule": "After cost, shop expenses and tax. Equal money in the goods sold means 50/50. The running month is paid once it ends.",
+    "login": "Sign-in",
+    "loginHint": "An account with the Investor role: it sees purchases and gives consent."
   },
   "bills": {
-    "tab": "Bills",
+    "tab": "Orders",
     "title": "Supplier bills",
-    "doc": "Payment invoice",
-    "n": "Invoice {{n}}",
+    "doc": "Supplier order",
+    "n": "Order {{n}}",
     "supplyN": "Receipt {{n}}",
     "cargoN": "Cargo for receipt {{n}}",
     "state": {
@@ -3218,8 +3234,8 @@
     "waiting": "awaiting goods",
     "received": "goods in stock",
     "pay": "Pay",
-    "payTitle": "Pay invoice {{n}}",
-    "paidToast": "Invoice paid",
+    "payTitle": "Payment: order {{n}}",
+    "paidToast": "Payment recorded",
     "toPay": "To pay",
     "leftN": "{{sum}} left",
     "leftTotal": "Left to pay",
@@ -3228,20 +3244,123 @@
     "showAll": "Show all: {{n}}",
     "hint": "Invoice first, goods later. Material appears in stock when you press “Receive into stock”.",
     "hintKeeper": "Goods on order. When they arrive, press “Receive into stock”.",
-    "empty": "No invoices awaiting goods.",
-    "receive": "Receive into stock",
-    "receiveTitle": "Receive goods for invoice {{n}}",
+    "empty": "No orders awaiting goods.",
+    "receive": "In stock",
+    "receiveTitle": "Goods in stock: order {{n}}",
     "receiveHint": "Check the quantities: if they differ, correct them here.",
-    "prepaid": "Paid on the invoice: {{sum}}, applied automatically.",
-    "receiveConfirm": "Receive everything on invoice {{n}}? If the quantity differs, tell the administrator.",
+    "prepaid": "Paid on the order: {{sum}}, applied automatically.",
+    "receiveConfirm": "Did all goods for order {{n}} arrive? If the quantity differs, tell the administrator.",
     "print": "Print",
-    "deleteConfirm": "Delete invoice {{n}}?",
+    "deleteConfirm": "Delete order {{n}}?",
     "deletePaid": "The {{sum}} already paid stays with the supplier as an advance.",
-    "deleted": "Invoice deleted",
-    "saved": "Invoice saved",
-    "saveSum": "Save invoice for {{sum}}",
-    "savePlain": "Save invoice",
-    "needSupplier": "Choose a supplier: the invoice is addressed to them.",
-    "price": "Price"
+    "deleted": "Order deleted",
+    "saved": "Order saved",
+    "saveSum": "Save order for {{sum}}",
+    "savePlain": "Save order",
+    "needSupplier": "Choose a supplier.",
+    "price": "Price",
+    "history": "Order history: {{n}}",
+    "inStock": "in stock since {{date}}"
+  },
+  "stock3": {
+    "tab": {
+      "materials": "Materials",
+      "supplies": "Orders and receipts",
+      "movement": "Movement",
+      "suppliers": "Suppliers"
+    },
+    "have": "In stock",
+    "price": "Price",
+    "more": "More",
+    "material": "Material",
+    "sort": "Sort by",
+    "fixStock": "Correct stock",
+    "lots": "Lots and costs",
+    "receive": "Add receipt",
+    "transfer": "Transfer",
+    "deleteMaterial": "Delete material",
+    "count": "Count stock",
+    "countSave": "Save count",
+    "writeOff": "Write off",
+    "waiting": "Awaiting goods",
+    "inStock": "Already in stock",
+    "payment": "Payment",
+    "unitPrice": "Price",
+    "priceCargo": "Price with cargo",
+    "fixLine": "Correct",
+    "details": "Details",
+    "periodOpen": "open",
+    "whoseNeeded": "Say whose money bought the goods.",
+    "whoseUnknown": "whose money is not set"
+  },
+  "split": {
+    "title": "Who gets how much profit",
+    "hint": "Net profit of {{net}} is shared by the money invested in the goods sold.",
+    "sold": "invested in goods sold: {{sum}}",
+    "left": "We owe: {{name}}",
+    "over": "Overpaid: {{name}}"
+  },
+  "order": {
+    "checkoutHint": "Goods are handed over now, with an invoice and a waybill. The amount stays as client debt and becomes revenue once you confirm payment with a screenshot of the payment order.",
+    "title": "Payment for invoice №{{n}}",
+    "owed": "due {{sum}}",
+    "file": "Payment order screenshot",
+    "needFile": "Attach a screenshot or PDF.",
+    "confirm": "Confirm {{sum}}",
+    "confirmShort": "Confirm payment",
+    "done": "Payment confirmed, now revenue",
+    "partial": "Payment recorded, the rest is still due",
+    "waiting": "Awaiting payment (receivables)",
+    "waitingHint": "Goods handed over, payment not confirmed. Becomes revenue after the payment order.",
+    "sale": "Receipt №{{n}}",
+    "total": "Clients owe",
+    "revenue": "Revenue",
+    "waitsConfirm": "awaiting payment confirmation",
+    "one": "Payment order of {{date}}",
+    "cancelled": "cancelled",
+    "open": "Open"
+  },
+  "approve": {
+    "title": "Approvals",
+    "hintInvestor": "Stock and finance changes take effect after you agree. Sales go ahead without it.",
+    "hintStaff": "These stock and finance changes await the investor. Nothing changes in the system until they agree.",
+    "pending": "Awaiting decision",
+    "history": "History",
+    "none": "Nothing is waiting.",
+    "noHistory": "No decisions yet.",
+    "area": {
+      "WAREHOUSE": "Stock",
+      "FINANCE": "Finance",
+      "STAFF": "Investor access"
+    },
+    "status": {
+      "PENDING": "awaiting consent",
+      "APPROVED": "approved",
+      "REJECTED": "rejected",
+      "CANCELLED": "withdrawn",
+      "FAILED": "not carried out"
+    },
+    "whoPaid": "Who paid how much",
+    "ownerOnly": "Entered as paid entirely by the owner: {{sum}}.",
+    "goods": "Goods and prices",
+    "yes": "Agree",
+    "no": "Reject",
+    "why": "What is wrong",
+    "whyPh": "e.g. I gave 60,000, not 50,000",
+    "cancel": "Withdraw",
+    "cancelConfirm": "Withdraw this change?",
+    "failed": "Consent recorded, but it can no longer be done: {{why}}",
+    "waitOthers": "Your consent is recorded; waiting for the other investors.",
+    "done": {
+      "APPROVED": "Approved, the change is in effect",
+      "REJECTED": "Rejected",
+      "CANCELLED": "Withdrawn"
+    },
+    "sentTitle": "Sent to the investor",
+    "sentText": "The change takes effect when the investor agrees. Follow it in Approvals.",
+    "ok": "OK",
+    "goodsTitle": "Purchases",
+    "goodsHint": "What was bought, for how much and with whose money.",
+    "withCargo": "including cargo {{sum}}"
   }
 }

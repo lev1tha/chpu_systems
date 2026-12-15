@@ -76,7 +76,7 @@ class InvoiceTests(Base):
     def test_receipt_without_paper_number_is_named_after_the_invoice(self):
         inv = self.invoice(number="")
         self.call(inv, "receive", 201)
-        self.assertEqual(Supply.objects.get().number, f"сч. №{inv['id']}")
+        self.assertEqual(Supply.objects.get().number, f"заявка №{inv['id']}")
 
     def test_receive_unpaid_makes_a_debt(self):
         inv = self.invoice()

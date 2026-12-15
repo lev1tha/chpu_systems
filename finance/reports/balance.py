@@ -23,7 +23,7 @@ from django.utils import timezone
 from ..models import CashEntry
 from ..periods import month_start
 from . import depreciation
-from .bridge import _openings, _sum_between, bridge, client_positions
+from .bridge import _openings, _sum_between, bridge, client_positions, unconfirmed_totals
 from .cashflow import _balances
 from .investors import investor_liability
 from .money import ZERO, q2, total
@@ -119,6 +119,7 @@ def balance(day=None) -> dict:
     stock = q2(stock_value_total(day))
     opening_stock = q2(opening_stock_in_period(None, day))
     receivable, held = client_positions([day])[day]
+    waiting, shipped = unconfirmed_totals(day)
     opening = opening_clients(day)
     supplier_debt, supplier_advance = supplier_sides(day)
     supplier_opening = _sum_between(_openings(), None, day)
@@ -150,22 +151,24 @@ def balance(day=None) -> dict:
         ("transit", "Деньги в пути (перевод без пары)", -article_total(A.TRANSFER, day)),
         ("stock", "Склад по себестоимости (с карго)", stock),
         ("receivables", "Долги клиентов", receivable + opening["debts_left"] - line["written_off"]),
+        ("shipped", "Товар, отданный по неоплаченным счетам", shipped),
         ("supplier_advances", "Авансы поставщикам", supplier_advance),
         ("equipment", "Оборудование и цех (за вычетом износа)", equipment_left),
         ("prepaid", "Расходы, оплаченные вперёд", accrued_ahead),
         ("tax_ahead", "Налог, уплаченный вперёд", tax_ahead),
         ("equipment_ahead", "Предоплата за оборудование", equipment_ahead),
         ("loans_given", "Займы выданные", loans_given),
-        ("investors_ahead", "Аванс инвесторам", investors_ahead),
+        ("investors_ahead", "Аванс участникам", investors_ahead),
     ]
     liability_rows = [
         ("payables", "Долг поставщикам", supplier_debt),
         ("accrued", "Зарплата и расходы к оплате", accrued),
         ("tax_payable", "Налог к уплате", tax),
+        ("unconfirmed", "Продажи по счёту: выручка ждёт оплаты", waiting),
         ("client_money", "Авансы и сдача клиентов", held + opening["advances_left"]),
         ("equipment_debt", "Долг за оборудование", equipment_owed),
         ("loans", "Займы", loans_owed),
-        ("investors", "Инвесторам: вложенное и доля в прибыли", investors_owed),
+        ("investors", "Участникам: вложенное и доля в прибыли", investors_owed),
     ]
     dividends = -article_total(A.DIVIDEND, day)
     withdrawals = -article_total(A.OWNER_OUT, day)
@@ -189,7 +192,7 @@ def balance(day=None) -> dict:
     equity_total = total(v for *_x, v in equity_rows)
     gap = assets_total - liabilities_total - equity_total
     book_stock = opening_stock + q2(purchases_from_stock(None, day)) - p["cogs_total"]
-    stock_gap = stock - book_stock
+    stock_gap = stock + shipped - book_stock
     parts = [
         {"key": "stock_gap", "label": "Склад: лежит больше (+) или меньше (−), чем пришло минус ушло",
          "amount": stock_gap},

@@ -29,9 +29,9 @@ def read_body(data, *, day=None) -> dict:
     ser.is_valid(raise_exception=True)
     out = dict(ser.validated_data)
     if not out.get("supplier"):
-        raise SupplyError("Счёт выписывается на поставщика — выберите его.")
+        raise SupplyError("Заявка пишется поставщику — выберите его.")
     if not out.get("lines"):
-        raise SupplyError("В счёте нет ни одной строки.")
+        raise SupplyError("В заявке нет ни одной строки.")
     return out
 
 
@@ -46,21 +46,21 @@ def totals(valid) -> tuple[Decimal, Decimal | None]:
 def save_invoice(data, *, user, invoice=None) -> PurchaseInvoice:
     body, form = data.get("body") or {}, data.get("form") or {}
     if not isinstance(body, dict) or not isinstance(form, dict):
-        raise SupplyError("Некорректные данные счёта.")
+        raise SupplyError("Некорректные данные заявки.")
     valid = read_body(body)
     som, fc = totals(valid)
     if som <= 0:
-        raise SupplyError("Сумма счёта должна быть больше нуля.")
+        raise SupplyError("Сумма заявки должна быть больше нуля.")
     if invoice is None:
         invoice = PurchaseInvoice(created_by=user)
     else:
         invoice = PurchaseInvoice.objects.select_for_update().get(pk=invoice.pk)
         if invoice.supply_id:
-            raise SupplyError("Товар по этому счёту уже принят — правьте приход.")
+            raise SupplyError("Товар по этой заявке уже на складе — правьте приход.")
         if invoice.payments.exists() and invoice.supplier_id != valid["supplier"].pk:
-            raise SupplyError("Счёт уже оплачивали — поставщика менять нельзя.")
+            raise SupplyError("Заявку уже оплачивали — поставщика менять нельзя.")
         if som < invoice.paid:
-            raise SupplyError(f"По счёту уже заплачено {invoice.paid} — сумма не может быть меньше.")
+            raise SupplyError(f"По заявке уже заплачено {invoice.paid} — сумма не может быть меньше.")
     invoice.number = str(valid.get("number") or "")[:60]
     invoice.supplier = valid["supplier"]
     invoice.issued_on = data.get("issued_on") or invoice.issued_on or timezone.localdate()
@@ -85,10 +85,10 @@ def pay_invoice(invoice, *, amount=None, account, paid_on=None, note="", user=No
     value = _dec(amount)
     value = invoice.left if value is None else value
     if value > invoice.left:
-        raise SupplyError(f"По счёту осталось {invoice.left} — больше заплатить нельзя.")
+        raise SupplyError(f"По заявке осталось {invoice.left} — больше заплатить нельзя.")
     payment = record_payment(
         supplier=invoice.supplier, amount=value, account=account, paid_on=paid_on,
-        note=(f"Счёт {invoice.label}. {note}").strip(". ")[:255], user=user,
+        note=(f"Заявка {invoice.label}. {note}").strip(". ")[:255], user=user,
     )
     payment.invoice = invoice
     payment.save(update_fields=["invoice"])
@@ -102,18 +102,18 @@ def settle_invoice(invoice_id, supply: Supply, *, user=None) -> PurchaseInvoice:
 
     invoice = PurchaseInvoice.objects.select_for_update().filter(pk=invoice_id).first()
     if invoice is None:
-        raise SupplyError("Такого счёта нет.")
+        raise SupplyError("Такой заявки нет.")
     if invoice.supply_id:
-        raise SupplyError(f"Товар по счёту {invoice.label} уже принят.")
+        raise SupplyError(f"Товар по заявке {invoice.label} уже принят.")
     if invoice.supplier_id != supply.supplier_id:
-        raise SupplyError("Поставщик прихода и счёта должен быть один.")
+        raise SupplyError("Поставщик прихода и заявки должен быть один.")
     for advance in invoice.payments.filter(kind=SupplierPayment.Kind.PAYMENT, supply__isnull=True).order_by("paid_on", "pk"):
         part = min(advance_remaining(advance), Supply.objects.get(pk=supply.pk).debt)
         if part > 0:
             apply_advance(advance, supply, part, paid_on=max(supply.received_on, advance.paid_on), user=user)
     if not supply.number:
         # Бумажного номера нет — приход узнают по счёту.
-        supply.number = f"сч. {invoice.label}"
+        supply.number = f"заявка {invoice.label}"
         supply.save(update_fields=["number"])
     invoice.supply = supply
     invoice.save(update_fields=["supply"])
@@ -121,14 +121,15 @@ def settle_invoice(invoice_id, supply: Supply, *, user=None) -> PurchaseInvoice:
 
 
 @transaction.atomic
-def receive_invoice(invoice, *, day=None, user=None) -> Supply:
+def receive_invoice(invoice, *, day=None, user=None, own_money=False) -> Supply:
     """«Принять на склад» как в счёте: то же самое, что провести приход руками."""
     from .stakes import set_stakes
     from .views import _post_cargo_from
 
     valid = read_body(invoice.body, day=day)
     lines = valid.pop("lines")
-    supply = Supply.objects.create(**valid, created_by=user)
+    supply = Supply.objects.create(
+        **valid, created_by=user, funds_known=bool(invoice.body.get("stakes")) or bool(own_money))
     post_supply(supply, lines, user=user)
     if invoice.body.get("cargo"):
         _post_cargo_from(supply, invoice.body["cargo"], user, default_day=supply.received_on)

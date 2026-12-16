@@ -25,7 +25,7 @@ from warehouse.rolls import (
 from services.pricing import apply_passes, resolve_rate
 from warehouse.stock import apply_stock_change
 
-from .models import Payment, Receipt, TransactionItem, TransactionItemLot
+from .models import Payment, Receipt, ReturnedItemLot, TransactionItem, TransactionItemLot
 from .pricing_rules import (
     LineRules,
     allocate_order_total,
@@ -297,8 +297,12 @@ def _save_lot_uses(item: TransactionItem, trace) -> None:
     """
     item.lot_uses.all().delete()
     if trace:
+        from warehouse.models import Roll
+
+        rolls = Roll.objects.in_bulk({pk for pk, _area, _metres in trace})
         TransactionItemLot.objects.bulk_create(
-            TransactionItemLot(item=item, roll_id=pk, area=area, metres=metres)
+            TransactionItemLot(item=item, roll_id=pk, area=area, metres=metres,
+                               cost=_money(rolls[pk].cost_of(area)))
             for pk, area, metres in trace
         )
 
@@ -328,6 +332,13 @@ def _deduct_stock_for_item(item: TransactionItem, user, *, restore=False, happen
     last_log = (
         InventoryLog.objects.filter(receipt=receipt).aggregate(m=Max("id"))["m"] or 0
     )
+    # Карго могло подорожать партию после продажи: вернувшийся материал ложится
+    # на полку по новой цене, а с себестоимости снимается старая (Ф-3).
+    cargo_back = []
+    if restore:
+        from warehouse.cargo import restore_gap
+
+        cargo_back = restore_gap(item)
     try:
         warnings = _move_stock_for_item(item, user, restore=restore, happened_at=happened_at)
     except InsufficientStock as e:
@@ -336,6 +347,10 @@ def _deduct_stock_for_item(item: TransactionItem, user, *, restore=False, happen
             raise
         raise InsufficientStock(better) from e
     InventoryLog.objects.filter(receipt=receipt, id__gt=last_log).update(receipt_item=item)
+    if cargo_back:
+        from warehouse.cargo import book_restore_gap
+
+        book_restore_gap(cargo_back, receipt)
     if warnings:
         from audit.models import AuditLog
 
@@ -1867,7 +1882,10 @@ def create_sale(
             from clients.advances import advance_available
 
             offset += min(advance_available(client), total - offset)
-        if pay_full:
+        if payment_method == Receipt.PaymentMethod.INVOICE:
+            # По счёту деньги подтвердит поручение; сразу — только наличная предоплата.
+            brought = min(max(Decimal(str(amount_paid or 0)), Decimal("0")), total - offset) if not pay_full else Decimal("0")
+        elif pay_full:
             brought = total - offset
         elif amount_paid is None:
             brought = Decimal("0")
@@ -1951,6 +1969,8 @@ def create_sale(
                 )
 
     receipt.save()
+    # Счёт, целиком закрытый авансом или сдачей клиента, — уже выручка.
+    recognize_sale(receipt, timezone.localtime(receipt.created_at).date())
     # Деньги, принятые при оформлении, — приход в кассовую книгу. Датируем
     # ДАТОЙ ЗАКАЗА: заказ задним числом принёс деньги тогда же, а не сегодня.
     #
@@ -1966,6 +1986,7 @@ def create_sale(
         cash.receipt_paid(
             receipt, brought, user=cashier,
             happened_on=timezone.localtime(receipt.created_at).date(),
+            method="CASH" if payment_method == Receipt.PaymentMethod.INVOICE else None,
         )
     return receipt
 
@@ -2135,6 +2156,35 @@ def add_items_to_receipt(receipt: Receipt, items_data, *, user=None, confirmed=(
         receipt.payment_status = Receipt.PaymentStatus.PENDING
     receipt.save(update_fields=["total_price", "amount_paid", "payment_status", "updated_at"])
     return receipt, surcharge
+
+
+def recognize_sale(receipt: Receipt, day=None) -> None:
+    """Продажа по счёту стала выручкой: за неё больше не должны (D-236).
+
+    День — день платежа (но не раньше самой продажи), им же ложатся деньги и
+    себестоимость. Строки, возвращённые ДО признания, выручкой не были ни дня:
+    дату возврата у них снимаем, иначе отчёт вычел бы их из месяца возврата."""
+    if receipt.payment_method != Receipt.PaymentMethod.INVOICE or receipt.revenue_recognized_at:
+        return
+    if receipt.status == Receipt.Status.CANCELLED or receipt_owed(receipt) > 0:
+        return
+    receipt.items.filter(is_returned=True).update(returned_at=None)
+    moment = day_to_moment(day) if day else timezone.now()
+    receipt.revenue_recognized_at = max(moment or timezone.now(), receipt.created_at)
+    receipt.save(update_fields=["revenue_recognized_at", "updated_at"])
+
+
+def unrecognize_sale(receipt: Receipt) -> None:
+    """Оплату по счёту отменили — выручки снова нет, долг остался."""
+    if receipt.payment_method != Receipt.PaymentMethod.INVOICE or not receipt.revenue_recognized_at:
+        return
+    if receipt_owed(receipt) <= 0:
+        return
+    from finance.periods import ensure_open
+
+    ensure_open(receipt.revenue_recognized_at, "Снять выручку этого дня")
+    receipt.revenue_recognized_at = None
+    receipt.save(update_fields=["revenue_recognized_at", "updated_at"])
 
 
 def recognize_online_sale(receipt: Receipt) -> None:
@@ -2323,8 +2373,7 @@ def _record_bad_debt(receipt: Receipt, amount: Decimal, *, day, note, user):
 @transaction.atomic
 def apply_payment(
     receipt: Receipt, amount=None, *, user=None, paid_on=None, method=None, note="",
-    keep_change=False, use_change=False,
-) -> Decimal:
+    keep_change=False, use_change=False, proof=False) -> Decimal:
     """Принять оплату долга по чеку. Возвращает РЕАЛЬНО зачтённую в долг сумму.
 
     `amount=None` — закрыть весь остаток. Больше остатка в долг не зачитываем:
@@ -2367,13 +2416,20 @@ def apply_payment(
     owed = receipt_owed(receipt)
     if owed <= 0:
         raise PaymentRejected("По этому чеку долга нет.")
-    if writing_off and receipt.revenue_recognized_at is None:
+    if writing_off and receipt.sold_at is None:
         raise PaymentRejected(
             "Неоплаченный онлайн-счёт не числится долгом — списывать нечего. "
             "Удалите заказ, если он не нужен."
         )
     if method is None and receipt.payment_method == Receipt.PaymentMethod.ONLINE:
         method = Receipt.PaymentMethod.CASH
+    if receipt.payment_method == Receipt.PaymentMethod.INVOICE:
+        method = method or Receipt.PaymentMethod.DEMIRBANK
+        if not proof and method not in (Receipt.PaymentMethod.CASH, Payment.Method.WRITE_OFF):
+            raise PaymentRejected(
+                f"Заказ №{receipt.order_number} продан по счёту: банковскую оплату подтверждают "
+                "платёжным поручением — приложите скриншот."
+            )
 
     change_part = Decimal("0")
     over = Decimal("0")
@@ -2407,6 +2463,7 @@ def apply_payment(
         recognize_online_sale(receipt)
 
     settled_on = paid_on or timezone.localdate()
+    recognize_sale(receipt, settled_on)
     if change_part > 0:
         Payment.objects.create(
             receipt=receipt, amount=change_part, method=Payment.Method.CHANGE,
@@ -3496,8 +3553,11 @@ def split_line_for_refund(item: TransactionItem, qty) -> TransactionItem:
         use.area -= area
         if metres is not None:
             use.metres -= metres
-        use.save(update_fields=["area", "metres"])
-        uses.append((use.roll_id, area, metres))
+        use_cost = _money(use.cost * share) if use.cost is not None else None
+        if use_cost is not None:
+            use.cost -= use_cost
+        use.save(update_fields=["area", "metres", "cost"])
+        uses.append((use.roll_id, area, metres, use_cost))
 
     part = TransactionItem.objects.get(pk=item.pk)
     part.pk = None
@@ -3511,7 +3571,8 @@ def split_line_for_refund(item: TransactionItem, qty) -> TransactionItem:
     part.issued_qty = max(Decimal("0"), item.issued_qty - keep)
     part.save()
     TransactionItemLot.objects.bulk_create(
-        TransactionItemLot(item=part, roll_id=pk, area=area, metres=metres) for pk, area, metres in uses
+        TransactionItemLot(item=part, roll_id=pk, area=area, metres=metres, cost=use_cost)
+        for pk, area, metres, use_cost in uses
     )
     item.quantity = keep
     item.cost_total = (item.cost_total or Decimal("0")) - back_cost
@@ -3613,6 +3674,10 @@ def refund_receipt(receipt: Receipt, *, item_ids=None, user=None, method=None, q
         # который вернул. Деньги из кассы уходят отдельно и только сверх
         # принятого (`_excess` ниже): по неоплаченному заказу — ноль.
         if stock_was_deducted:
+            ReturnedItemLot.objects.bulk_create(
+                ReturnedItemLot(item=item, roll_id=use.roll_id, area=use.area)
+                for use in item.lot_uses.all() if use.roll_id
+            )
             _deduct_stock_for_item(item, user, restore=True)
         # Ровно то, что стояло в чеке за эту строку — вверх до сома, как
         # `line_total`. Сырое qty × price давало 147.60 против 148 в чеке, и
@@ -3665,6 +3730,8 @@ def refund_receipt(receipt: Receipt, *, item_ids=None, user=None, method=None, q
             receipt=receipt, user=user,
             note=f"Возврат по заказу №{receipt.order_number}" if receipt.order_number else "",
         )
+    # По счёту: вернули столько, что за остальное уже заплачено, — это выручка.
+    recognize_sale(receipt, timezone.localdate())
     return receipt
 
 
@@ -3812,6 +3879,7 @@ def cancel_payment(receipt: Receipt, payment_id, *, user=None, reason="") -> Dec
     receipt.amount_paid = max(receipt.amount_paid - amount, Decimal("0"))
     receipt.payment_status = Receipt.PaymentStatus.PENDING
     receipt.save(update_fields=["amount_paid", "change_applied", "change_due", "payment_status", "updated_at"])
+    unrecognize_sale(receipt)
     return amount
 
 
@@ -3856,6 +3924,7 @@ def unpay_receipt(receipt: Receipt, *, user=None) -> Decimal:
     receipt.change_due = receipt.change_due - own_change
     receipt.payment_status = Receipt.PaymentStatus.PENDING
     receipt.save(update_fields=["amount_paid", "change_due", "payment_status", "updated_at"])
+    unrecognize_sale(receipt)
 
     Payment.objects.filter(receipt=receipt, method=Payment.Method.CHANGE).delete()
     money_back = Decimal("0")
@@ -3876,7 +3945,8 @@ def unpay_receipt(receipt: Receipt, *, user=None) -> Decimal:
     upfront = returned_cash - money_back
     if upfront > 0:
         Payment.objects.create(
-            receipt=receipt, amount=-upfront, method=receipt.payment_method,
+            receipt=receipt, amount=-upfront,
+            method=receipt.payment_method if receipt.payment_method in Payment.Method.values else Payment.Method.CASH,
             paid_on=timezone.localdate(), note="Откат оплаты при оформлении заказа",
             created_by=user,
         )
@@ -3945,6 +4015,7 @@ def undo_refund(receipt: Receipt, *, item_ids=None, user=None) -> Receipt:
         item.is_returned = False
         item.returned_at = None
         item.save(update_fields=["is_returned", "returned_at"])
+        item.returned_lots.all().delete()
         if stock_was_deducted:
             # Списание — СЕГОДНЯ, парой к возврату на склад (он тоже сегодняшний):
             # месяц заказа получил бы второе списание, а склад по месяцам

@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
+import api from "../api/api.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import Icon from "./Icon.jsx";
@@ -10,13 +11,23 @@ import LanguageSwitcher from "./LanguageSwitcher.jsx";
 
 export default function Layout({ nav }) {
   const { t } = useTranslation();
-  const { user, logout, isAdmin, isAccountant, isCustomer } = useAuth();
+  const { user, logout, isAdmin, isAccountant, isInvestor, isCustomer } = useAuth();
   const [open, setOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const burger = useRef(null);
   const sidebar = useRef(null);
   const main = useRef(null);
+
+  // Сколько изменений ждёт согласия инвестора. Нет инвестора — нет и пункта.
+  const [consent, setConsent] = useState({ enabled: false, waiting: 0 });
+  useEffect(() => {
+    if (isCustomer) return undefined;
+    const load = () => api.get("/approvals/summary/").then((r) => setConsent(r.data)).catch(() => {});
+    load();
+    window.addEventListener("approvals-changed", load);
+    return () => window.removeEventListener("approvals-changed", load);
+  }, [location.pathname, isCustomer]);
 
   // Один пункт меню (кабинет клиента) — боковая панель и бургер ничего не
   // дают; название системы переезжает в шапку.
@@ -55,7 +66,7 @@ export default function Layout({ nav }) {
           {nav.map((group, gi) => (
             <div className="nav-group" key={group.section || gi}>
               {group.section && <div className="nav-section">{t(group.section)}</div>}
-              {group.items.map((item) => (
+              {group.items.filter((item) => !item.approvals || isInvestor || consent.enabled || consent.waiting > 0).map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
@@ -65,6 +76,7 @@ export default function Layout({ nav }) {
                 >
                   {item.icon && <Icon name={item.icon} size={18} className="nav-icon" />}
                   {t(item.label)}
+                  {item.approvals && consent.waiting > 0 && <span className="nav-count">{consent.waiting}</span>}
                 </NavLink>
               ))}
             </div>
@@ -89,6 +101,8 @@ export default function Layout({ nav }) {
               ? t("roles.customer")
               : isAdmin
               ? t("roles.admin")
+              : isInvestor
+              ? t("roles.investor")
               : isAccountant
               ? t("roles.accountant")
               : t("roles.storekeeper")}

@@ -17,6 +17,11 @@ TIMEOUT = 10
 
 
 def _send_message(token: str, chat_id, text: str, **kwargs) -> bool:
+    from approvals.engine import rehearsing
+
+    # Изменение только проверяют перед согласованием — наружу ничего не шлём.
+    if rehearsing.get():
+        return False
     if not token:
         logger.info("Telegram token missing — skipping message to %s: %s", chat_id, text)
         return False

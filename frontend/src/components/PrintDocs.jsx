@@ -34,12 +34,12 @@ const money = (n) => formatNumber(n, { min: 2, max: 2 });
 const qty = (n) => formatNumber(n, { max: 3 });
 const day = (iso) => (iso ? formatDate(iso) : "");
 
-const DOCS = ["CHECK", "WAYBILL", "WORKORDER"];
-const DOC_LABEL = { CHECK: "print.docCheck", WAYBILL: "print.docWaybill", WORKORDER: "workOrder.title" };
+const DOCS = ["CHECK", "INVOICE", "WAYBILL", "WORKORDER"];
+const DOC_LABEL = { CHECK: "print.docCheck", INVOICE: "print.docInvoice", WAYBILL: "print.docWaybill", WORKORDER: "workOrder.title" };
 
 /** Строка «Покупатель» — как её пишут в документе. */
-function buyerLine(client, t) {
-  if (!client) return t("print.buyerWalkIn");
+function buyerLine(client, t, name) {
+  if (!client) return name || t("print.buyerWalkIn");
   const parts = [client.display_name || client.full_name || client.company_name];
   if (client.inn) parts.push(`${t("print.inn")} ${client.inn}`);
   if (client.phone) parts.push(`${t("print.tel")} ${client.phone}`);
@@ -226,10 +226,22 @@ export default function PrintDocs({ receipt, onClose, initial = "CHECK" }) {
             </>
           )}
 
+          {kind === "INVOICE" && (
+            <>
+              {head(t("print.docInvoice"))}
+              <p className="doc-line"><b>{t("print.payer")}:</b> {buyerLine(client, t, receipt.buyer_name)}</p>
+              {receipt.title && <p className="doc-line"><b>{t("print.basis")}:</b> {receipt.title}</p>}
+              <ItemsTable items={items} t={t} receipt={receipt} />
+              <TotalBlock total={total} t={t} lang={lang}
+                summary={`${t("bills.toPay")}: ${money(debt > 0 ? debt : total)} ${t("print.currency")}${paid > 0 ? ` (${t("print.paidAlready", { sum: money(paid) })})` : ""}`} />
+              <SignRow left={t("print.seller")} right={t("print.buyer")} leftName={receipt.cashier_name} />
+            </>
+          )}
+
           {kind === "WAYBILL" && (
             <>
               {head(t("print.docWaybill"))}
-              <p className="doc-line"><b>{t("print.receiver")}:</b> {buyerLine(client, t)}</p>
+              <p className="doc-line"><b>{t("print.receiver")}:</b> {buyerLine(client, t, receipt.buyer_name)}</p>
               {receipt.title && <p className="doc-line"><b>{t("print.basis")}:</b> {receipt.title}</p>}
               <ItemsTable items={items} t={t} receipt={receipt} />
               <TotalBlock

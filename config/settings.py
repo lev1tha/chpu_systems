@@ -81,6 +81,7 @@ INSTALLED_APPS = [
     "audit",
     "integrations",
     "finance",
+    "approvals",
 ]
 
 MIDDLEWARE = [
@@ -95,6 +96,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Изменения склада и финансов ждут согласия инвестора (D-240).
+    "approvals.middleware.ApprovalMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"

@@ -1733,14 +1733,15 @@ export default function Checkout() {
     // Ошибки ввода — рядом с полем (Field) и с фокусом на первом из них, а не
     // одной строкой внизу панели: касса длинная, и строку под кнопкой не видно.
     const bad = {};
-    if (payDebt && debtNow > 0 && paymentMethod !== "ONLINE" && !payFull && !(Number(prepay) > 0))
+    if (payDebt && debtNow > 0 && paymentMethod !== "ONLINE" && paymentMethod !== "INVOICE" && !payFull && !(Number(prepay) > 0))
       bad.prepay = t("checkout.payDebtNeedsAmount");
     if (!clientId && client.phone) {
       if (client.type === "PHYSICAL" && !client.full_name.trim()) bad.name = t("checkout.needName");
       if (client.type === "OSOO" && !client.company_name.trim()) bad.name = t("checkout.needCompany");
     }
     // Заказ в долг без клиента — только с именем покупателя: взыскать не с кого.
-    const willOwe = !(isAdmin && warranty.on) && paymentMethod !== "ONLINE" && !payFull && Number(prepay || 0) < owedNow;
+    const byInvoice = paymentMethod === "INVOICE";
+    const willOwe = !(isAdmin && warranty.on) && paymentMethod !== "ONLINE" && (byInvoice || (!payFull && Number(prepay || 0) < owedNow));
     if (willOwe && !clientId && !client.phone && !buyerName.trim()) bad.buyer = t("checkout2.buyerNeeded");
     if (isAdmin && warranty.on && !warranty.reason.trim()) bad.warrantyReason = t("checkout2.warrantyReasonNeeded");
     if (Object.keys(bad).length) {
@@ -1749,7 +1750,11 @@ export default function Checkout() {
     }
     setBusy(true);
     const items = cartToItems(cart, isAdmin);
-    const payload = { payment_method: paymentMethod, items };
+    // Не заплатили сразу всё — это продажа по счёту: долг клиента, а выручка —
+    // когда оплату подтвердят (D-236). Гасят заодно старый долг — по-прежнему.
+    const settlesDebt = payDebt && debtNow > 0 && !byInvoice;
+    const onInvoice = byInvoice || (willOwe && !settlesDebt);
+    const payload = { payment_method: onInvoice ? "INVOICE" : paymentMethod, items };
     if (orderTitle.trim()) payload.title = orderTitle.trim();
     // Правила прайса: «Срочно» — только когда наценка задана; скидку шлёт
     // только админ, поменявший её на этот заказ, — иначе сервер сам возьмёт
@@ -1762,7 +1767,10 @@ export default function Checkout() {
     // Пустое поле = ничего не приняли, весь заказ уходит в долг. Раньше пустое
     // молча означало «оплачено полностью», и долг терялся.
     if (paymentMethod !== "ONLINE") {
-      if (payFull) payload.pay_full = true;
+      if (onInvoice) {
+        // Предоплата сразу — только наличными; банковскую подтверждают скриншотом.
+        if (paymentMethod === "CASH") payload.amount_paid = Math.max(0, Number(prepay) || 0);
+      } else if (payFull) payload.pay_full = true;
       else payload.amount_paid = Math.max(0, Number(prepay) || 0);
       // Зачесть сдачу решает касса, а СКОЛЬКО зачесть — сервер: сдача могла
       // измениться, пока чек собирали, и своё число касса бы не угадала.
@@ -1770,7 +1778,7 @@ export default function Checkout() {
       if (useAdvance && clientAdvance > 0) payload.use_advance = true;
       // Сумму долга считает сервер: он же собирает список заказов под погашение
       // ДО продажи, чтобы новый заказ не попал сам под себя.
-      if (payDebt && clientDebt > 0) payload.pay_debt = true;
+      if (settlesDebt) payload.pay_debt = true;
     }
     if (clientId) payload.client_id = clientId;
     else if (client.phone)
@@ -1804,6 +1812,8 @@ export default function Checkout() {
           : null
       );
       setReceipt(data);
+      // По счёту — сразу счёт на оплату и накладная.
+      if (data.awaits_payment) setPrinting(data);
       // Предупреждения сервера (например, у части позиций неизвестна
       // себестоимость) — тостом, который не гаснет сам: чек оформлен, но
       // человеку надо знать, что в нём не так.
@@ -2132,6 +2142,26 @@ export default function Checkout() {
     else if (cutRateMissing) addBlock = "needRate";
     else if (cutPriceMissing) addBlock = "needMatPrice";
   }
+
+  // Долг без имени спросить не с кого — поле есть и «в долг», и «по счёту».
+  const buyerField = (
+    <Field
+      style={{ marginTop: 6 }}
+      label={t("checkout2.buyerName")}
+      required
+      error={fieldErr.buyer}
+      hint={t("checkout.debtNeedsClient")}
+    >
+      <input
+        value={buyerName}
+        maxLength={255}
+        onChange={(e) => {
+          setBuyerName(e.target.value);
+          setFieldErr((er) => ({ ...er, buyer: undefined }));
+        }}
+      />
+    </Field>
+  );
 
   return (
     <>
@@ -2739,7 +2769,7 @@ export default function Checkout() {
 
           <label id="pay-method-label" style={{ marginTop: 10 }}>{t("checkout.paymentMethod")}</label>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }} role="group" aria-labelledby="pay-method-label">
-            {["CASH", "MBANK", "DEMIRBANK", ...(pricingRules.online_payments_enabled ? ["ONLINE"] : [])].map((m) => (
+            {["CASH", "MBANK", "DEMIRBANK", "INVOICE", ...(pricingRules.online_payments_enabled ? ["ONLINE"] : [])].map((m) => (
               <button
                 key={m}
                 className={paymentMethod === m ? "" : "secondary"}
@@ -2816,7 +2846,13 @@ export default function Checkout() {
               за новым заказом и заодно отдаёт прошлое. Галочка ВЫКЛЮЧЕНА по
               умолчанию: это его деньги, и решает он. Долг принимает только
               админ — у складовщика такой галочки нет, как и в «Клиентах». */}
-          {paymentMethod !== "ONLINE" && isAdmin && clientDebt > 0 && (
+          {paymentMethod === "INVOICE" && (
+            <>
+              <p className="fin-info">{t("order.checkoutHint")}</p>
+              {!clientId && !client.phone && buyerField}
+            </>
+          )}
+          {paymentMethod !== "ONLINE" && paymentMethod !== "INVOICE" && isAdmin && clientDebt > 0 && (
             <div
               className="card"
               style={{ background: "var(--warn-bg)", padding: 10, marginTop: 10 }}
@@ -2848,7 +2884,7 @@ export default function Checkout() {
             </p>
           )}
 
-          {paymentMethod !== "ONLINE" && (
+          {paymentMethod !== "ONLINE" && paymentMethod !== "INVOICE" && (
             <div className="field" style={{ marginTop: 10 }}>
               <label htmlFor="prepay-input">{t("checkout.prepay")}</label>
               <div className="row" style={{ gap: 8, margin: 0 }}>
@@ -2906,24 +2942,7 @@ export default function Checkout() {
                       строкой «из них без клиента». На проде 19.09 так набралось
                       10 103 сома по четырём заказам. Предупреждаем, но не
                       запрещаем: бывает, что клиента заводят потом. */}
-                  {!clientId && !client.phone && (
-                    <Field
-                      style={{ marginTop: 6 }}
-                      label={t("checkout2.buyerName")}
-                      required
-                      error={fieldErr.buyer}
-                      hint={t("checkout.debtNeedsClient")}
-                    >
-                      <input
-                        value={buyerName}
-                        maxLength={255}
-                        onChange={(e) => {
-                          setBuyerName(e.target.value);
-                          setFieldErr((er) => ({ ...er, buyer: undefined }));
-                        }}
-                      />
-                    </Field>
-                  )}
+                  {!clientId && !client.phone && buyerField}
                 </div>
               )}
               {/* Переплата больше не пропадает: она запоминается сдачей за
@@ -4019,7 +4038,7 @@ export default function Checkout() {
         </Modal>
       )}
 
-      {printing && <PrintDocs receipt={printing} onClose={() => setPrinting(null)} />}
+      {printing && <PrintDocs receipt={printing} initial={printing.awaits_payment ? "INVOICE" : "CHECK"} onClose={() => setPrinting(null)} />}
       {quotesOpen && (
         <QuotesModal
           onClose={() => setQuotesOpen(false)}

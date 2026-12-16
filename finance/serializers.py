@@ -12,6 +12,7 @@ from .models import (
     FinanceSettings,
     PeriodLock,
     TaxRate,
+    Participant,
 )
 from .auditing import fmt
 from .periods import month_start, parse_month
@@ -130,6 +131,7 @@ class ExpenseEntrySerializer(serializers.ModelSerializer):
             "name",
             "amount",
             "is_cashless",
+            "is_opening",
             "asset",
             "asset_name",
             "recurring",
@@ -208,6 +210,13 @@ class ExpenseEntrySerializer(serializers.ModelSerializer):
         cashless = attrs.get("is_cashless", inst.is_cashless if inst else False)
         if inst is not None and "is_cashless" in attrs and attrs["is_cashless"] != inst.is_cashless:
             raise serializers.ValidationError({"is_cashless": "Признак «без денег» после создания не меняется."})
+        # Оборудование, купленное до начала учёта (Ф-1): карточка без денег.
+        if inst is not None and attrs.get("is_opening", inst.is_opening) != inst.is_opening:
+            raise serializers.ValidationError({"is_opening": "Признак после создания не меняется."})
+        if attrs.get("is_opening"):
+            if kind is None or kind.role != ExpenseKind.Role.CAPEX:
+                raise serializers.ValidationError({"is_opening": "До начала учёта покупают только оборудование и цех."})
+            cashless = attrs["is_cashless"] = True
         asset = attrs.get("asset", inst.asset if inst else None)
         confirmed = attrs.pop("confirm_duplicate", False)
         if inst is None and not confirmed and not cashless and asset is None and kind is not None:
@@ -326,6 +335,8 @@ class ExpenseEntrySerializer(serializers.ModelSerializer):
 
     def _validate_installment(self, attrs, inst, kind, asset, amount, spent_at):
         """Платёж по активу: вид и срок — от карточки, сумма — в пределах цены."""
+        if asset.is_opening:
+            raise serializers.ValidationError({"asset": "Этот актив куплен до начала учёта — платежей по нему нет."})
         if not asset.is_asset_card:
             raise serializers.ValidationError({"asset": "Платёж можно привязать только к карточке актива в рассрочку."})
         if kind is not None and kind.id != asset.kind_id:
@@ -372,6 +383,7 @@ class FinanceSettingsSerializer(serializers.ModelSerializer):
             # свободно — у уже внесённых покупок решение и срок записаны в них.
             "capitalization_threshold",
             "lease_until",
+            "cargo_basis",
             # Ведомость: за какой месяц по умолчанию платят расчёт; доля мастера
             # в марже строки (только отчёты маржи, ОПиУ не меняется).
             "payroll_prev_month_until_day",
@@ -438,6 +450,9 @@ class CashEntrySerializer(serializers.ModelSerializer):
             "created_by", "created_by_name", "created_at",
             "reconciled", "reconciled_at", "balance_after",
             "confirm_negative",
+            # Финансы v3: получатель/кредитор, период дивидендов, участник.
+            "counterparty", "period_from", "period_to", "participant", "participant_name",
+            "confirm_overpay",
         ]
         read_only_fields = ["is_auto", "created_by", "created_at", "reconciled", "reconciled_at"]
 
@@ -463,6 +478,7 @@ class CashEntrySerializer(serializers.ModelSerializer):
         # касса разойдётся с чеками и объяснить расхождение будет нечем.
         auto_only = {
             CashEntry.Article.SALE,
+            CashEntry.Article.ADVANCE,
             CashEntry.Article.CHANGE,
             CashEntry.Article.REFUND,
             CashEntry.Article.UNPAY,
@@ -500,6 +516,70 @@ class CashEntrySerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Дата операции не может быть в будущем.")
         return value
 
+    participant_name = serializers.CharField(source="participant.name", read_only=True, default=None)
+    # «Да, плачу инвестору вперёд» — больше, чем ему начислено.
+    confirm_overpay = serializers.BooleanField(required=False, write_only=True, default=False)
+
+    # Направление статей Финансов v3 одно: дивиденды «приходом» — опечатка.
+    FIXED_KIND = {
+        CashEntry.Article.DIVIDEND: CashEntry.Kind.OUT,
+        CashEntry.Article.DIVIDEND_IN: CashEntry.Kind.IN,
+        CashEntry.Article.INVESTOR_IN: CashEntry.Kind.IN,
+        CashEntry.Article.INVESTOR_OUT: CashEntry.Kind.OUT,
+    }
+
+    def _value(self, attrs, name, default=None):
+        return attrs.get(name, getattr(self.instance, name, default))
+
+    def _validate_v3(self, attrs):
+        article = self._value(attrs, "article")
+        amount = self._value(attrs, "amount", Decimal("0"))
+        overpay = attrs.pop("confirm_overpay", False)
+        need = self.FIXED_KIND.get(article)
+        if need and self._value(attrs, "kind") != need:
+            raise serializers.ValidationError({
+                "kind": "Выплата дивидендов и выплата участнику — расход; полученные дивиденды и взнос участника — приход."
+            })
+        since, until = self._value(attrs, "period_from"), self._value(attrs, "period_to")
+        if article != CashEntry.Article.DIVIDEND:
+            attrs["period_from"] = attrs["period_to"] = None
+        elif since and until and since > until:
+            raise serializers.ValidationError({"period_to": "Конец периода раньше начала."})
+        own = self.instance.amount if self.instance and self.instance.article == article else Decimal("0")
+        changed = self.instance is None or self.instance.article != article or amount != self.instance.amount
+        if article == CashEntry.Article.DIVIDEND and changed:
+            from .reports.balance import available_profit
+
+            # Распределить можно только заработанное: остаток прибыли с начала
+            # учёта за вычетом уже выплаченного. Взять больше — это изъятие.
+            left = max(available_profit()["retained"] + own, Decimal("0"))
+            if amount > left:
+                raise serializers.ValidationError({
+                    "amount": f"Доступно к распределению {fmt(left)} сом. Чтобы взять больше, "
+                              f"выберите «Изъятие» — оно прибылью не ограничено.",
+                    "available": str(left),
+                })
+        if article in (CashEntry.Article.INVESTOR_IN, CashEntry.Article.INVESTOR_OUT):
+            person = self._value(attrs, "participant")
+            if person is None:
+                raise serializers.ValidationError({"participant": "Выберите участника."})
+            if person.is_owner:
+                raise serializers.ValidationError({
+                    "participant": "Собственнику — «Дивиденды» или «Изъятие», от него — «Вложение владельца»."
+                })
+            if article == CashEntry.Article.INVESTOR_OUT and changed and not overpay:
+                from .reports.investors import investor_totals
+
+                left = next(t["left"] for t in investor_totals() if t["participant"].pk == person.pk) + own
+                if amount > left:
+                    raise serializers.ValidationError({
+                        "confirm_overpay": f"{person.name}: к выплате сейчас {fmt(max(left, Decimal('0')))} сом, "
+                                           f"а вы платите {fmt(amount)}. Если это выплата вперёд — подтвердите."
+                    })
+        elif "participant" in attrs:
+            attrs["participant"] = None
+        return attrs
+
     # «Да, я знаю, что остатка не хватает» — осознанное подтверждение из
     # интерфейса. Не поле модели: в базе хранить нечего, это ответ на вопрос.
     confirm_negative = serializers.BooleanField(required=False, write_only=True, default=False)
@@ -511,6 +591,7 @@ class CashEntrySerializer(serializers.ModelSerializer):
         # (расходы за неделю сегодня, приходы завтра), и жёсткий запрет запер бы
         # работу. Поэтому спрашиваем: интерфейс показывает остаток и повторяет
         # запрос с подтверждением, если владелец всё равно хочет записать.
+        attrs = self._validate_v3(attrs)
         confirmed = attrs.pop("confirm_negative", False)
         kind = attrs.get("kind", getattr(self.instance, "kind", None))
         if confirmed or kind != CashEntry.Kind.OUT:
@@ -530,6 +611,30 @@ class CashEntrySerializer(serializers.ModelSerializer):
                 "balance": str(balance),
             })
         return attrs
+
+
+class ParticipantSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Participant
+        fields = [
+            "id", "name", "phone", "note", "user", "is_owner", "is_archived", "profit_base", "return_order", "profit_percent",
+            "guarantee_percent", "commission_percent", "payout", "created_at",
+        ]
+        read_only_fields = ["is_owner", "created_at"]
+
+    def validate_user(self, value):
+        if value is not None and value.role != "INVESTOR":
+            raise serializers.ValidationError("Вход участника — учётная запись с ролью «Инвестор».")
+        return value
+
+    def _percent(self, value):
+        if value is not None and not 0 <= value <= 100:
+            raise serializers.ValidationError("Процент — от 0 до 100.")
+        return value
+
+    validate_profit_percent = _percent
+    validate_guarantee_percent = _percent
+    validate_commission_percent = _percent
 
 
 class PeriodLockSerializer(serializers.ModelSerializer):

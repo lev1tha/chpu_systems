@@ -1,7 +1,7 @@
 """Аванс клиента без заказа и зачёт его (и сдачи) в оплату долга (CLI-05, D-93).
 
 Что такое аванс. Клиент вносит деньги «на будущие работы»: заказа ещё нет.
-В кассе это приход (статья «Оплата от клиента», без чека), у клиента — сальдо в
+В кассе это приход (своя статья «Аванс от клиента», без чека), у клиента — сальдо в
 его пользу. Выручки нет: она появится, когда аванс зачтут в оплату заказа.
 Сдача и аванс — одно и то же по смыслу (деньги клиента у нас), но хранятся
 по-разному: сдача лежит на чеке (`Receipt.change_due`), аванс — отдельной
@@ -79,7 +79,7 @@ def accept_advance(client, amount, *, method="CASH", paid_on: date | None = None
         note=(note or "")[:255], created_by=user,
     )
     cash.money_in(
-        amount, CashEntry.Article.SALE, payment_method=method, happened_on=day, user=user,
+        amount, CashEntry.Article.ADVANCE, payment_method=method, happened_on=day, user=user,
         note=f"Аванс клиента «{client.display_name}»",
     )
     return advance

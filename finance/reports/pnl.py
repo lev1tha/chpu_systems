@@ -37,7 +37,7 @@ from django.utils import timezone
 
 from sales import reporting
 from sales.models import Receipt, TransactionItem
-from warehouse.models import InventoryLog
+from warehouse.models import CargoAdjustment, InventoryLog
 
 from .. import chart
 from ..models import CashEntry, ExpenseEntry, ExpenseKind, TaxRate
@@ -181,6 +181,16 @@ def losses(d_from=None, d_to=None):
     )
 
 
+def cargo_adjustments(d_from=None, d_to=None):
+    """Карго, доначисленное по уже проданному (Ф-3), — датой поправки."""
+    qs = CargoAdjustment.objects.all()
+    if d_from:
+        qs = qs.filter(happened_on__gte=d_from)
+    if d_to:
+        qs = qs.filter(happened_on__lte=d_to)
+    return qs
+
+
 def _cash(d_from, d_to, **flt):
     return CashEntry.objects.filter(happened_on__gte=d_from, happened_on__lte=d_to, **flt)
 
@@ -200,6 +210,11 @@ def manual_cash_expenses(d_from, d_to):
 def cash_count(d_from, d_to):
     """Пересчёт кассы со знаком: излишек — плюс, недостача — минус (D-5)."""
     return _signed(_cash(d_from, d_to, article=A.COUNT))
+
+
+def dividends_in(d_from, d_to):
+    """Полученные дивиденды — доход днём поступления денег (D-246)."""
+    return _signed(_cash(d_from, d_to, article=A.DIVIDEND_IN))
 
 
 # --- То, что ложится в прибыль месяцем -------------------------------------------
@@ -253,7 +268,7 @@ def _cash_base_entries(d_from, d_to):
     Не облагаются второй раз приход, сдача и откат оплаты по чеку, выручка
     которого уже обложена «по начислению» (`taxed_on_accrual`). Возврат клиенту
     остаётся в базе: он поправляет уже обложенную выручку, как и раньше."""
-    qs = _cash(d_from, d_to, article__in=[A.SALE, A.CHANGE, A.REFUND, A.UNPAY]).select_related(
+    qs = _cash(d_from, d_to, article__in=[A.SALE, A.ADVANCE, A.CHANGE, A.REFUND, A.UNPAY]).select_related(
         "receipt"
     ).only(
         "kind", "amount", "happened_on", "article",
@@ -310,6 +325,15 @@ def _expenses_of(month, last_day):
     ]
 
 
+def entry_days(entry, days) -> list:
+    """[(день, сумма)] — как расход ложится на дни своего месяца: оплаченный в
+    своём месяце — на день оплаты, постоянный и оплаченный в другом — поровну."""
+    paid_in_month = month_start(entry.spent_at) == days[0]
+    if paid_in_month and entry.kind.block != ExpenseKind.Block.FIXED:
+        return [(entry.spent_at, entry.amount)]
+    return list(zip(days, split_evenly(entry.amount, len(days))))
+
+
 def month_alloc(month) -> dict:
     """{ключ: {день: сумма}} месяца для строк, у которых дата — месяц.
 
@@ -331,11 +355,8 @@ def month_alloc(month) -> dict:
             key = "interest"
         else:
             continue    # актив (амортизация ниже), уплата налога, закуп, справочные
-        paid_in_month = month_start(entry.spent_at) == month
-        if paid_in_month and entry.kind.block != ExpenseKind.Block.FIXED:
-            alloc[key][entry.spent_at] += entry.amount
-        else:
-            spread(key, entry.amount)
+        for day, part in entry_days(entry, days):
+            alloc[key][day] += part
 
     dep = depreciation.by_month(month, month).get(month)
     if dep:
@@ -425,7 +446,8 @@ def pnl(d_from=None, d_to=None) -> dict:
         d_from, d_to, type=TransactionItem.Type.MATERIAL, receipt__is_warranty=True
     )
     loss, loss_unknown = losses(d_from, d_to)
-    cogs_total = cogs + loss
+    cogs_cargo = cargo_adjustments(d_from, d_to).aggregate(v=SUM("amount"))["v"]
+    cogs_total = cogs + cogs_cargo + loss
     gross = revenue - cogs_total
 
     sums, rates, bases = _alloc_in(d_from, d_to)
@@ -446,7 +468,8 @@ def pnl(d_from=None, d_to=None) -> dict:
     operating = ebitda - dep - disposal
     interest = sums["interest"]
     tax = sums["tax"]
-    net = operating - interest - tax
+    got_dividends = dividends_in(d_from, d_to)
+    net = operating + got_dividends - interest - tax
 
     capex = sum(
         (e.amount for e in once("expense_entries", _load_expenses)
@@ -464,6 +487,7 @@ def pnl(d_from=None, d_to=None) -> dict:
         "cogs_material": cogs_material - cogs_warranty_material,
         "cogs_services": cogs - cogs_material - (cogs_warranty - cogs_warranty_material),
         "cogs_warranty": cogs_warranty,
+        "cogs_cargo": cogs_cargo,
         "losses": loss,
         "losses_unknown": loss_unknown,
         "cogs_total": cogs_total,
@@ -476,6 +500,7 @@ def pnl(d_from=None, d_to=None) -> dict:
         "depreciation": dep,
         "disposal": disposal,
         "operating_profit": operating,
+        "dividends_in": got_dividends,
         "interest": interest,
         "tax": tax,
         "tax_label": tax_label(rates, bases),
@@ -504,13 +529,18 @@ def pnl_by_day(d_from, d_to) -> list[dict]:
         loss[local_day(log.happened_at)] += log.cost
     for log in surplus_qs(d_from, d_to).only("happened_at", "cost"):
         loss[local_day(log.happened_at)] -= log.cost
+    for day, amount in cargo_adjustments(d_from, d_to).values_list("happened_on", "amount"):
+        cogs[day] += amount        # доначисленное карго — часть себестоимости
     manual = defaultdict(lambda: ZERO)
     count = defaultdict(lambda: ZERO)
-    for e in _cash(d_from, d_to, article__in=[A.EXPENSE, A.SALARY, A.COUNT]).only(
+    received = defaultdict(lambda: ZERO)
+    for e in _cash(d_from, d_to, article__in=[A.EXPENSE, A.SALARY, A.COUNT, A.DIVIDEND_IN]).only(
         "article", "kind", "amount", "happened_on", "expense_id"
     ):
         if e.article == A.COUNT:
             count[e.happened_on] += e.signed_amount
+        elif e.article == A.DIVIDEND_IN:
+            received[e.happened_on] += e.signed_amount
         elif not e.expense_id:
             manual[e.happened_on] -= e.signed_amount
     alloc = defaultdict(lambda: defaultdict(lambda: ZERO))
@@ -532,12 +562,13 @@ def pnl_by_day(d_from, d_to) -> list[dict]:
             "opex_cash_manual": manual.get(day, ZERO),
             "cash_count": count.get(day, ZERO),
             "depreciation": alloc["depreciation"].get(day, ZERO) + alloc["disposal"].get(day, ZERO),
+            "dividends_in": received.get(day, ZERO),
             "interest": alloc["interest"].get(day, ZERO),
             "tax": alloc["tax"].get(day, ZERO),
         }
         row["net_profit"] = (
             row["revenue"] - row["cogs"] - row["losses"] - row["opex"] - row["opex_cash_manual"]
-            + row["cash_count"] - row["depreciation"] - row["interest"] - row["tax"]
+            + row["cash_count"] - row["depreciation"] + row["dividends_in"] - row["interest"] - row["tax"]
         )
         rows.append(row)
         day += timedelta(days=1)
@@ -583,6 +614,9 @@ def pnl_year(year: int) -> dict:
     warranty = neg(lambda p: p["cogs_warranty"])
     if any(warranty):
         add("cogs_warranty", chart.PNL_LINES[chart.COGS_WARRANTY], warranty, hint="cogs_warranty")
+    cargo = neg(lambda p: p["cogs_cargo"])
+    if any(cargo):
+        add("cogs_cargo", chart.PNL_LINES[chart.COGS_CARGO], cargo)
     add("losses", chart.PNL_LINES[chart.LOSSES], neg(lambda p: p["losses"]), hint="losses")
 
     gross = col(lambda p: p["gross_profit"])
@@ -642,6 +676,9 @@ def pnl_year(year: int) -> dict:
     add("operating_pct", "Операционная маржа, %",
         [pct(o, r) for o, r in zip(operating, revenue)], kind="percent")
 
+    received = col(lambda p: p["dividends_in"])
+    if any(received):
+        add("dividends_in", chart.PNL_LINES[chart.DIVIDENDS_IN], received, level=0)
     add("interest", chart.PNL_LINES[chart.INTEREST], neg(lambda p: p["interest"]),
         level=0, hint="interest")
     year_rates = {tax_rate_for(first) for first, _ in months}

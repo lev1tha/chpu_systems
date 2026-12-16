@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useDialog } from "../hooks/useDialog.js";
 import Icon from "./Icon.jsx";
 
-// `wide` — для содержимого, которому 520px мало: таблица массового ввода
+// `wide="mid"` — форма в три колонки (760px). `wide` — для содержимого, которому 520px мало: таблица массового ввода
 // каталога иначе показывала бы три колонки из одиннадцати.
 //
 // Окно закрывается крестиком, «Отменой» (если она есть в футере) и клавишей Esc;
@@ -27,7 +27,7 @@ export default function Modal({ title, onClose, children, footer, wide = false }
         }
       }}
     >
-      <div className={wide ? "modal wide" : "modal"} {...dialogProps}>
+      <div className={wide === "mid" ? "modal mid" : wide ? "modal wide" : "modal"} {...dialogProps}>
         <div className="modal-head">
           <h2 id={titleId}>{title}</h2>
           <button className="ghost" onClick={onClose} aria-label={t("common.close")}>

@@ -194,7 +194,8 @@ class StatementsTests(APITestCase):
         m, a = 2, 3
         self.assertEqual(Decimal(str(row(data, "operating:clients")["values"][m])), Decimal("1000"))
         self.assertEqual(Decimal(str(row(data, f"operating:kind:{rent.id}")["values"][m])), Decimal("-250"))
-        self.assertEqual(Decimal(str(row(data, f"investing:kind:{equipment.id}")["values"][a])), Decimal("-30000"))
+        # На экране вложенное — плюсом (D-244), а из потока вычитается.
+        self.assertEqual(Decimal(str(row(data, f"investing:kind:{equipment.id}")["values"][a])), Decimal("30000"))
         self.assertEqual(Decimal(str(row(data, "financing:owner_out")["values"][a])), Decimal("-100"))
         # Операционный поток марта = клиенты − аренда.
         self.assertEqual(Decimal(str(row(data, "section:operating")["values"][m])), Decimal("750"))

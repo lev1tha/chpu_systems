@@ -14,6 +14,10 @@ class Receipt(models.Model):
         MBANK = "MBANK", _("MBank")
         DEMIRBANK = "DEMIRBANK", _("DemirBank")
         ONLINE = "ONLINE", _("Онлайн-оплата")
+        # Продажа по счёту (D-236): товар отдан, счёт и накладная выписаны,
+        # долг клиента есть, а выручка — когда оплату подтвердили платёжным
+        # поручением (`sale_service.recognize_sale`).
+        INVOICE = "INVOICE", _("По счёту")
 
     class PaymentStatus(models.TextChoices):
         PENDING = "PENDING", _("Ожидает оплаты")
@@ -142,6 +146,10 @@ class Receipt(models.Model):
     revenue_recognized_at = models.DateTimeField(
         _("дата признания выручки"), null=True, blank=True,
     )
+    # Когда заказ стал продажей ДЛЯ КЛИЕНТА — с этого дня он должен (D-236). У
+    # всех, кроме «По счёту», совпадает с признанием выручки; по счёту товар
+    # отдан и долг есть раньше, чем выручка.
+    sold_at = models.DateTimeField(_("дата продажи"), null=True, blank=True, db_index=True)
     # Правила прайса заказа (2026-10-10, CALC-01/CLI-02). Записаны на чеке,
     # чтобы дозаказ и правка состава считались по тем же правилам, что и сам
     # заказ: срочный остаётся срочным с той наценкой, что была; скидка — та,
@@ -191,11 +199,17 @@ class Receipt(models.Model):
     def save(self, *args, **kwargs):
         # Обычный заказ — продажа в день заказа, и перенос даты заказа двигает
         # её следом. Онлайн-заказ признаётся только подтверждением оплаты.
-        if self.payment_method != self.PaymentMethod.ONLINE:
-            self.revenue_recognized_at = self.created_at
-            update_fields = kwargs.get("update_fields")
-            if update_fields is not None and "created_at" in update_fields:
-                kwargs["update_fields"] = {*update_fields, "revenue_recognized_at"}
+        update_fields = kwargs.get("update_fields")
+        if self.payment_method == self.PaymentMethod.ONLINE:
+            self.sold_at = self.revenue_recognized_at
+            touched = update_fields is not None and "revenue_recognized_at" in update_fields
+        else:
+            if self.payment_method != self.PaymentMethod.INVOICE:
+                self.revenue_recognized_at = self.created_at
+            self.sold_at = self.created_at
+            touched = update_fields is not None and "created_at" in update_fields
+        if touched:
+            kwargs["update_fields"] = {*update_fields, "revenue_recognized_at", "sold_at"}
         if self.order_number is not None:
             return super().save(*args, **kwargs)
 
@@ -265,7 +279,7 @@ class Receipt(models.Model):
         # Неоплаченный онлайн-счёт — не долг (2026-10-07, D-7): клиент ещё не
         # купил, а только получил ссылку на оплату. Оплатить его в кассе можно
         # (`apply_payment` смотрит на `receipt_owed`), в долгах он не числится.
-        if self.revenue_recognized_at is None:
+        if self.sold_at is None:
             return Decimal("0")
         owed = self.total_price - self.amount_paid - self.refunded_amount
         return owed if owed > Decimal("0") else Decimal("0")
@@ -687,10 +701,32 @@ class TransactionItemLot(models.Model):
     metres = models.DecimalField(
         _("взято, пог.м"), max_digits=16, decimal_places=6, null=True, blank=True
     )
+    # По какой себестоимости взяли (Ф-3). Карго может подорожать партию ПОСЛЕ
+    # продажи; при возврате разница уходит поправкой. Пусто — старые записи:
+    # карго их партии, если придёт, сначала запишет сюда цену до него.
+    cost = models.DecimalField(
+        _("себестоимость взятого"), max_digits=14, decimal_places=2, null=True, blank=True,
+    )
 
     class Meta:
         verbose_name = _("партия строки чека")
         verbose_name_plural = _("партии строк чека")
+
+
+class ReturnedItemLot(models.Model):
+    """Из каких партий была ВОЗВРАЩЁННАЯ строка (Ф-2).
+
+    Возврат стирает `TransactionItemLot` — материал снова на полке. Но расчёт с
+    участниками на прошлую дату обязан помнить, что до возврата эта продажа
+    была. Отмена возврата записи удаляет: строка снова продана."""
+
+    item = models.ForeignKey(TransactionItem, on_delete=models.CASCADE, related_name="returned_lots")
+    roll = models.ForeignKey("warehouse.Roll", on_delete=models.CASCADE, related_name="returned_uses")
+    area = models.DecimalField(max_digits=16, decimal_places=6)
+
+    class Meta:
+        verbose_name = _("партия возвращённой строки")
+        verbose_name_plural = _("партии возвращённых строк")
 
 
 class IdempotencyRecord(models.Model):
@@ -803,3 +839,35 @@ class Quote(models.Model):
 
     def __str__(self) -> str:
         return f"КП №{self.number} — {self.total_price}"
+
+
+def payment_order_path(instance, filename) -> str:
+    """Случайное имя: папку media веб-сервер может раздавать без входа, и адрес
+    чужого платёжного поручения не должен подбираться."""
+    kind = filename.rsplit(".", 1)[-1].lower()[:5]
+    return f"payment_orders/{uuid.uuid4().hex}.{kind}"
+
+
+class PaymentOrder(models.Model):
+    """Платёжное поручение по счёту: скриншот или PDF и принятая по нему оплата
+    (D-236). Полная оплата признаёт продажу выручкой днём платежа."""
+
+    receipt = models.ForeignKey(Receipt, on_delete=models.CASCADE, related_name="payment_orders")
+    payment = models.OneToOneField(
+        Payment, on_delete=models.SET_NULL, null=True, blank=True, related_name="order",
+    )
+    file = models.FileField(_("скриншот"), upload_to=payment_order_path)
+    amount = models.DecimalField(_("сумма"), max_digits=14, decimal_places=2)
+    paid_on = models.DateField(_("дата платежа"))
+    created_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("платёжное поручение")
+        verbose_name_plural = _("платёжные поручения")
+        ordering = ["-paid_on", "-id"]
+
+    def __str__(self) -> str:
+        return f"Платёжное поручение {self.amount} от {self.paid_on}"

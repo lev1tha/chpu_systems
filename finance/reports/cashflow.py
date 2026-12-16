@@ -36,10 +36,11 @@ ACCOUNTS = CashEntry.Account.values
 # Порядок строк внутри раздела; виды расхода — между «поставщиками» и
 # «процентами», по блоку и порядку вида.
 LINE_ORDER = {
-    "clients": 10, "unpay": 15, "refunds": 20, "suppliers": 30,
+    "clients": 10, "client_advances": 12, "unpay": 15, "refunds": 20, "suppliers": 30,
     "interest_paid": 70, "tax_paid": 75, "cash_count": 80,
     "payroll": 46, "expense_manual": 90, "salary_manual": 91, "other": 95,
-    "owner_in": 10, "owner_out": 20, "loan_in": 30, "loan_out": 40,
+    "owner_in": 10, "owner_out": 20, "dividends": 25, "dividends_in": 5, "loan_in": 30, "loan_out": 40,
+    "investor_in": 50, "investor_out": 55,
     "transfer": 10, "opening": 20,
 }
 BLOCK_ORDER = {
@@ -62,7 +63,7 @@ def classify(entry):
 
 
 def entries(d_from=None, d_to=None):
-    qs = CashEntry.objects.select_related("expense__kind")
+    qs = CashEntry.objects.select_related("expense__kind", "receipt")
     if d_from:
         qs = qs.filter(happened_on__gte=d_from)
     if d_to:
@@ -129,7 +130,8 @@ def cash_flow(d_from=None, d_to=None) -> dict:
             "balanced": opening[acc] + flow + out == closing[acc],
         }
 
-    clients = lines.get((chart.OPERATING, "clients"))
+    # Деньги от клиентов — оплаты и авансы вместе: в кассу пришло и то, и другое.
+    clients = [x for k in ("clients", "client_advances") if (x := lines.get((chart.OPERATING, k)))]
     return {
         "period": {"from": d_from, "to": d_to},
         "opening": total(opening.values()),
@@ -144,8 +146,8 @@ def cash_flow(d_from=None, d_to=None) -> dict:
         # «Получено от клиентов» — деньги, а не заказы: оплаты минус выданная
         # сдача, по кассовой книге (откаты — своей строкой, D-18).
         "received_from_clients": {
-            "total": clients["amount"] if clients else ZERO,
-            "by_account": clients["by_account"] if clients else {acc: ZERO for acc in ACCOUNTS},
+            "total": total(x["amount"] for x in clients),
+            "by_account": {acc: total(x["by_account"][acc] for x in clients) for acc in ACCOUNTS},
         },
     }
 
@@ -168,6 +170,7 @@ def cash_flow_year(year: int) -> dict:
                 slot["values"][i] = line["amount"]
     # Строки, которые владелец ждёт видеть всегда — даже пустыми.
     for key, label in (("clients", "Поступления от клиентов"),
+                       ("client_advances", chart.CLIENT_PREPAID.cash_label),
                        ("refunds", "Возвраты клиентам"),
                        ("suppliers", "Оплата поставщикам за материал")):
         table.setdefault((chart.OPERATING, key), {
@@ -192,11 +195,14 @@ def cash_flow_year(year: int) -> dict:
         )
         if not mine and section != chart.OPERATING:
             continue
-        add(f"section:{section}", chart.CASH_SECTIONS[section],
-            [cf["sections"][section]["total"] for cf in per], kind="subtotal", level=0,
+        label = chart.CASH_SECTIONS[section]
+        if section == chart.INVESTING:
+            label += " (вложено; из потока вычитается)"
+        add(f"section:{section}", label,
+            [chart.shown(section, cf["sections"][section]["total"]) for cf in per], kind="subtotal", level=0,
             hint=f"cash_{section}")
         for key, slot in mine:
-            add(f"{section}:{key}", slot["label"], slot["values"])
+            add(f"{section}:{key}", slot["label"], [chart.shown(section, v) for v in slot["values"]])
     add("net", "Чистый денежный поток", [cf["net_flow"] for cf in per],
         kind="total", level=0, hint="net_cash_flow")
 

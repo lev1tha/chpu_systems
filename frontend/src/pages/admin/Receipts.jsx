@@ -566,6 +566,7 @@ function ReceiptsTab() {
           <option value="CASH">{t("checkout.cash")}</option>
           <option value="MBANK">{t("checkout.mbank")}</option>
           <option value="DEMIRBANK">{t("checkout.demirbank")}</option>
+          <option value="INVOICE">{t("checkout.invoice")}</option>
           <option value="ONLINE">{t("checkout.online")}</option>
         </select>
         <select aria-label={t("receipts.status")} value={pstatus} onChange={(e) => setPstatus(e.target.value)}>

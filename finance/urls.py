@@ -31,10 +31,22 @@ from .views import (
     WhatIfView,
 )
 
+from .v3_views import (
+    BillsView, ProfitSplitView,
+    AvailableProfitView,
+    OpeningCashView,
+    DrillView,
+    HomeView,
+    OperationsView,
+    ParticipantViewSet,
+    StatementView,
+)
+
 router = DefaultRouter()
 router.register("cash", CashEntryViewSet, basename="cash")
 router.register("expense-kinds", ExpenseKindViewSet, basename="expense-kind")
 router.register("expense-entries", ExpenseEntryViewSet, basename="expense-entry")
+router.register("participants", ParticipantViewSet, basename="participant")
 router.register("tax-rates", TaxRateViewSet, basename="tax-rate")
 router.register("pay-schemes", PaySchemeViewSet, basename="pay-scheme")
 router.register("recurring", RecurringExpenseViewSet, basename="recurring-expense")
@@ -44,6 +56,15 @@ router.register("payroll/adjustments", PayrollAdjustmentViewSet, basename="payro
 urlpatterns = [
     path("report/", FinanceReportView.as_view(), name="finance-report"),
     path("material-report/", MaterialReportView.as_view(), name="finance-material-report"),
+    # Финансы v3: «Главное», формы за период, детализация, журнал операций.
+    path("home/", HomeView.as_view(), name="finance-home"),
+    path("statement/", StatementView.as_view(), name="finance-statement"),
+    path("bills/", BillsView.as_view(), name="finance-bills"),
+    path("profit-split/", ProfitSplitView.as_view(), name="finance-profit-split"),
+    path("drill/", DrillView.as_view(), name="finance-drill"),
+    path("operations/", OperationsView.as_view(), name="finance-operations"),
+    path("opening-cash/", OpeningCashView.as_view(), name="finance-opening-cash"),
+    path("available-profit/", AvailableProfitView.as_view(), name="finance-available-profit"),
     path("daily/", DailyReportView.as_view(), name="finance-daily"),
     path("pnl/what-if/", WhatIfView.as_view(), name="finance-pnl-what-if"),
     path("pnl/", PnlView.as_view(), name="finance-pnl"),

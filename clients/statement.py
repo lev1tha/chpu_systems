@@ -97,7 +97,7 @@ def _receipt_rows(receipt, offsets, given, held) -> tuple[list[dict], dict]:
     """Строки одного чека (см. модульную строку: дебет − кредит = долг − сдача)
     и сведения для зачётов: сколько у чека «забрали» сдачи (`moved_out`) и какие
     зачёты сдачи в него были (`moves_in`: день и сумма)."""
-    recognized = _day(receipt.revenue_recognized_at)
+    recognized = _day(receipt.sold_at)
     T, R, P = receipt.total_price, receipt.refunded_amount, receipt.amount_paid
     A, C, D = receipt.change_applied, receipt.change_due, receipt.debt
     rows = [_row(recognized, "order", debit=T, receipt=receipt)]
@@ -256,9 +256,9 @@ def statement_rows(client) -> list[dict]:
     from .models import BalanceOffset, ClientAdvance
 
     receipts = list(
-        client.receipts.filter(revenue_recognized_at__isnull=False)
+        client.receipts.filter(sold_at__isnull=False)
         .prefetch_related("items", "payments")
-        .order_by("revenue_recognized_at", "pk")
+        .order_by("sold_at", "pk")
     )
     ids = [r.pk for r in receipts]
     offsets: dict = {}

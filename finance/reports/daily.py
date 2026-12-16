@@ -18,7 +18,7 @@ from .money import total
 from .pnl import pnl_by_day
 
 FIELDS = ("revenue", "cogs", "losses", "opex", "opex_cash_manual", "cash_count",
-          "depreciation", "interest", "tax", "net_profit")
+          "depreciation", "dividends_in", "interest", "tax", "net_profit")
 
 
 def daily_report(year: int, month: int) -> dict:
@@ -47,7 +47,7 @@ def daily_report(year: int, month: int) -> dict:
     # же цифра, что плитка «Расходы» «Сводки», с поправкой на пересчёт
     # кассы), «ниже EBITDA» — амортизация, проценты и налог.
     totals["expenses"] = totals["opex"] + totals["opex_cash_manual"] - totals["cash_count"]
-    totals["below"] = totals["depreciation"] + totals["interest"] + totals["tax"]
+    totals["below"] = totals["depreciation"] + totals["interest"] + totals["tax"] - totals["dividends_in"]
     return {
         "year": year,
         "month": month,

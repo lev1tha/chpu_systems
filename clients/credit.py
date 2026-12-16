@@ -51,7 +51,7 @@ def credit_warnings(client, extra=ZERO) -> list[dict]:
     oldest = None
     for r in client.receipts.all():
         if r.debt > 0:
-            day = timezone.localtime(r.revenue_recognized_at).date()
+            day = timezone.localtime(r.sold_at).date()
             oldest = day if oldest is None or day < oldest else oldest
     # Входящий долг (волна 2) стареет с даты переезда.
     opening_at = opening_oldest(client)

@@ -838,6 +838,13 @@ class Roll(models.Model):
         _("заявлено поставщиком, м"), max_digits=10, decimal_places=2,
         null=True, blank=True,
     )
+    # КАРГО, приходящееся на эту партию (Финансы v3, Ф-3). Хранится отдельно от
+    # `purchase_cost` намеренно: цена поставщика нужна его долгу, накладной и
+    # «Исправить приход», а себестоимость (`full_cost`) — продаже, складу и
+    # марже. Экран показывает «140 + 20 карго = 160».
+    cargo_cost = models.DecimalField(
+        _("карго партии"), max_digits=12, decimal_places=2, default=Decimal("0"),
+    )
     # Дата поступления партии — редактируемая по той же причине, что и у
     # складской операции. По ней же идёт FIFO, поэтому партия, внесённая задним
     # числом, встаёт в очередь на списание по своей настоящей дате.
@@ -867,12 +874,26 @@ class Roll(models.Model):
         ordering = ["received_at"]  # FIFO
 
     @property
+    def full_cost(self) -> Decimal:
+        """Себестоимость партии целиком: цена поставщика + её доля карго."""
+        return self.purchase_cost + (self.cargo_cost or Decimal("0"))
+
+    def take_purchase(self, area) -> Decimal:
+        """Как `take_cost`, но только по цене поставщика, без карго: возврат
+        поставщику уменьшает его долг, а перевозчик своё уже довёз."""
+        cargo, self.cargo_cost = self.cargo_cost, Decimal("0")
+        try:
+            return self.take_cost(area)
+        finally:
+            self.cargo_cost = cargo
+
+    @property
     def cost_per_sqm(self) -> Decimal:
         """Цена кв.м (штуки) партии, до копеек — ДЛЯ ПОКАЗА. Считать по ней
         себестоимость нельзя: см. `cost_of`."""
         if not self.initial_area:
             return Decimal("0")
-        return (self.purchase_cost / self.initial_area).quantize(Decimal("0.01"))
+        return (self.full_cost / self.initial_area).quantize(Decimal("0.01"))
 
     def cost_of(self, area) -> Decimal:
         """Себестоимость `area` кв.м (штук) этой партии — закуп × взято / принято.
@@ -885,7 +906,7 @@ class Roll(models.Model):
         """
         if not self.initial_area:
             return Decimal("0")
-        return self.purchase_cost * Decimal(area) / self.initial_area
+        return self.full_cost * Decimal(area) / self.initial_area
 
     def shelf_value(self, area) -> Decimal:
         """Стоимость `area` кв.м (штук) этой партии на полке — до тыйына."""
@@ -937,7 +958,7 @@ class Roll(models.Model):
         metres = self.metres_initial
         if not metres:
             return Decimal("0")
-        return (self.purchase_cost / metres).quantize(Decimal("0.01"))
+        return (self.full_cost / metres).quantize(Decimal("0.01"))
 
     @property
     def shortfall(self):
@@ -1192,11 +1213,33 @@ class Supply(models.Model):
     rate = models.DecimalField(
         _("курс, сом за единицу валюты"), max_digits=14, decimal_places=6, default=Decimal("1"),
     )
+    # КАРГО (Финансы v3, Ф-3) — отдельный документ, привязанный к накладной:
+    # перевозчик — свой поставщик со своим долгом, оплатами и датой (счёт от
+    # него часто приходит через неделю). Строк у такого документа нет, сумма
+    # стоит в `cargo_amount` и разложена по партиям накладной (`CargoShare`).
+    cargo_for = models.ForeignKey(
+        "self", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="cargos", verbose_name=_("карго к накладной"),
+    )
+    cargo_amount = models.DecimalField(
+        _("сумма карго, сом"), max_digits=14, decimal_places=2, default=Decimal("0"),
+    )
+    cargo_amount_fc = models.DecimalField(
+        _("сумма карго в валюте"), max_digits=14, decimal_places=2, null=True, blank=True,
+    )
+    CARGO_BASES = [("SUM", _("по сумме строки")), ("AREA", _("по площади")), ("QTY", _("по количеству"))]
+    cargo_basis = models.CharField(
+        _("как делим карго"), max_length=10, blank=True, choices=CARGO_BASES,
+    )
     created_by = models.ForeignKey(
         "accounts.User", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="supplies",
     )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    # Указано ли, на чьи деньги куплен товар (D-237). Складовщик принимает товар,
+    # а денег не видит — такой приход ждёт, пока администратор назовёт участников.
+    funds_known = models.BooleanField(_("указано, чьи деньги"), default=True)
 
     class Meta:
         verbose_name = _("приходная накладная")
@@ -1205,7 +1248,12 @@ class Supply(models.Model):
 
     def __str__(self) -> str:
         label = f"№{self.number}" if self.number else f"#{self.pk}"
-        return f"Накладная {label} от {self.received_on}"
+        what = "Карго" if self.is_cargo else "Накладная"
+        return f"{what} {label} от {self.received_on}"
+
+    @property
+    def is_cargo(self) -> bool:
+        return self.cargo_for_id is not None
 
     CURRENCIES = ("KGS", "USD", "EUR", "RUB", "CNY", "KZT")
 
@@ -1216,14 +1264,14 @@ class Supply(models.Model):
     @property
     def total_cost(self) -> Decimal:
         """Сумма строк в сомах — то, что система реально приняла на склад."""
-        return sum((line.cost for line in self.lines.all()), Decimal("0"))
+        return sum((line.cost for line in self.lines.all()), self.cargo_amount or Decimal("0"))
 
     @property
     def total_foreign(self):
         """Сумма строк в валюте накладной; для сомовой накладной — None."""
         if not self.is_foreign:
             return None
-        total = Decimal("0")
+        total = self.cargo_amount_fc or Decimal("0")
         for line in self.lines.all():
             if line.cost_fc is not None:
                 total += line.cost_fc
@@ -1389,6 +1437,132 @@ class SupplyLine(models.Model):
         return (self.cost / self.quantity).quantize(Decimal("0.01"))
 
 
+class CargoShare(models.Model):
+    """Доля карго, пришедшаяся на партию накладной (Ф-3)."""
+
+    cargo = models.ForeignKey(Supply, on_delete=models.CASCADE, related_name="cargo_shares")
+    line = models.ForeignKey(
+        SupplyLine, on_delete=models.SET_NULL, null=True, blank=True, related_name="cargo_shares",
+    )
+    roll = models.ForeignKey(Roll, on_delete=models.CASCADE, related_name="cargo_shares")
+    amount = models.DecimalField(_("доля карго"), max_digits=14, decimal_places=2)
+    # Сколько доли легло на ещё лежавший остаток, а сколько — в себестоимость
+    # уже ушедшего к моменту проведения.
+    to_stock = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    to_cogs = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    # Последнее движение склада на момент проведения: всё, что позже, взято из
+    # партии уже по цене с карго. Нужно отмене.
+    last_log_id = models.BigIntegerField(default=0)
+
+    class Meta:
+        verbose_name = _("доля карго")
+        verbose_name_plural = _("доли карго")
+        ordering = ["id"]
+
+
+class CargoAdjustment(models.Model):
+    """Поправка себестоимости из-за карго (Ф-3): строка ОПиУ «Доначислено карго
+    по проданному». Плюс — себестоимость больше.
+
+    Карго пришло, когда часть партии уже продали: чеки не переписываем, их доля
+    ложится сюда. Сюда же — обратная поправка, когда такой товар вернулся на
+    полку (снят с продажи по старой цене, лёг по новой), и карго товара,
+    уехавшего обратно поставщику."""
+
+    cargo = models.ForeignKey(
+        Supply, on_delete=models.CASCADE, null=True, blank=True, related_name="cargo_adjustments",
+    )
+    roll = models.ForeignKey(
+        Roll, on_delete=models.SET_NULL, null=True, blank=True, related_name="cargo_adjustments",
+    )
+    material = models.ForeignKey(Material, on_delete=models.PROTECT, related_name="cargo_adjustments")
+    receipt = models.ForeignKey(
+        "sales.Receipt", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="cargo_adjustments",
+    )
+    happened_on = models.DateField(_("дата"), db_index=True)
+    amount = models.DecimalField(_("сумма"), max_digits=14, decimal_places=2)
+    note = models.CharField(_("примечание"), max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("поправка карго")
+        verbose_name_plural = _("поправки карго")
+        ordering = ["happened_on", "id"]
+
+
+class SupplyStake(models.Model):
+    """Чьи деньги в приходе (Ф-2): сколько участник вложил в накладную.
+
+    `line` пусто — на всю накладную; указана — у этой строки свои доли, и доли
+    накладной на неё не действуют. Хранятся СУММЫ, а процент считается: сумма
+    участника / сумма всех вложивших. Поэтому позднее карго доли не сдвигает."""
+
+    supply = models.ForeignKey(Supply, on_delete=models.CASCADE, related_name="stakes")
+    line = models.ForeignKey(
+        SupplyLine, on_delete=models.CASCADE, null=True, blank=True, related_name="stakes",
+    )
+    participant = models.ForeignKey(
+        "finance.Participant", on_delete=models.PROTECT, related_name="stakes",
+    )
+    amount = models.DecimalField(_("вложено"), max_digits=14, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("доля в приходе")
+        verbose_name_plural = _("доли в приходе")
+        ordering = ["id"]
+
+
+class PurchaseInvoice(models.Model):
+    """Счёт на оплату поставщику: товар заказан, но ещё не на складе (D-220).
+
+    Склад и долг не двигает. Оплата — аванс поставщику (`payments`), он
+    зачитывается в приход при «Принять на склад» (`warehouse.invoices`).
+    ``body`` — тело будущего прихода, ``form`` — то же, как заполнено в окне."""
+
+    number = models.CharField(_("номер по бумаге"), max_length=60, blank=True)
+    supplier = models.ForeignKey(
+        Supplier, on_delete=models.PROTECT, related_name="invoices", verbose_name=_("поставщик"),
+    )
+    issued_on = models.DateField(_("дата счёта"), default=timezone.localdate)
+    currency = models.CharField(_("валюта"), max_length=3, default="KGS")
+    rate = models.DecimalField(_("курс"), max_digits=14, decimal_places=6, default=Decimal("1"))
+    total = models.DecimalField(_("сумма, сом"), max_digits=14, decimal_places=2)
+    total_fc = models.DecimalField(_("сумма в валюте"), max_digits=14, decimal_places=2, null=True, blank=True)
+    note = models.CharField(_("примечание"), max_length=255, blank=True)
+    body = models.JSONField(default=dict)
+    form = models.JSONField(default=dict, blank=True)
+    supply = models.OneToOneField(
+        Supply, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="invoice", verbose_name=_("приход"),
+    )
+    created_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="purchase_invoices",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("заявка поставщику")
+        verbose_name_plural = _("заявки поставщикам")
+        ordering = ["-issued_on", "-id"]
+
+    def __str__(self) -> str:
+        return f"Заявка {self.label}"
+
+    @property
+    def label(self) -> str:
+        return self.number or f"№{self.pk}"
+
+    @property
+    def paid(self) -> Decimal:
+        return sum((p.amount for p in self.payments.all()), Decimal("0"))
+
+    @property
+    def left(self) -> Decimal:
+        return max(self.total - self.paid, Decimal("0"))
+
+
 class SupplierPayment(models.Model):
     """Платёж поставщику — отдельная строка (2026-10-10, cash-06, cash-07).
 
@@ -1428,6 +1602,12 @@ class SupplierPayment(models.Model):
     supply = models.ForeignKey(
         Supply, on_delete=models.CASCADE, null=True, blank=True,
         related_name="payments", verbose_name=_("накладная"),
+    )
+    # Аванс по счёту на оплату: товара ещё нет. Счёт удалили — деньги остаются
+    # обычным авансом у поставщика.
+    invoice = models.ForeignKey(
+        PurchaseInvoice, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="payments", verbose_name=_("счёт на оплату"),
     )
     # Зачёт: из какого аванса взято.
     source = models.ForeignKey(

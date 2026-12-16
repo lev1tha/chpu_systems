@@ -46,6 +46,7 @@ export default function WasteModal({ materials, onClose, onDone }) {
   const [rolls, setRolls] = useState([]);
   const [date, setDate] = useState(today());
   const [note, setNote] = useState("");
+  const [reason, setReason] = useState("DEFECT");
   const [lines, setLines] = useState([{ ...EMPTY_LINE }]);
   const [busy, setBusy] = useState(false);
 
@@ -115,7 +116,8 @@ export default function WasteModal({ materials, onClose, onDone }) {
     try {
       const payload = {
         happened_on: date || null,
-        note,
+        // Брак — обычный случай, его журнал и так пишет «Отход»; иную причину называем.
+        note: [reason === "DEFECT" ? "" : t(`writeoffReason.${reason}`), note].filter(Boolean).join(": "),
         lines: filled.map((l) => {
           const m = matById[String(l.material)];
           const base = { material: Number(l.material), note: l.note, roll: l.roll ? Number(l.roll) : null };
@@ -157,6 +159,11 @@ export default function WasteModal({ materials, onClose, onDone }) {
       <div className="row">
         <Field style={{ margin: 0, width: 170 }} label={t("waste.date")}>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+        <Field style={{ margin: 0, width: 150 }} label={t("waste.reason")}>
+          <select value={reason} onChange={(e) => setReason(e.target.value)}>
+            {["DEFECT", "DAMAGE", "LOSS", "EXPIRY", "OTHER"].map((code) => <option key={code} value={code}>{t(`writeoffReason.${code}`)}</option>)}
+          </select>
         </Field>
         <Field className="grow" style={{ margin: 0 }} label={t("waste.note")}>
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("waste.notePh")} />

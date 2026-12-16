@@ -9,6 +9,8 @@ import FifoRecalcModal from "./FifoRecalcModal.jsx";
 import LotCorrectionModal from "./LotCorrectionModal.jsx";
 import Modal from "./Modal.jsx";
 import Pager from "./Pager.jsx";
+import LotMoney from "./supply/LotMoney.jsx";
+import { useAuth } from "../auth/AuthContext.jsx";
 
 // Все партии материала — и пустые тоже: опечатку чаще всего находят, когда
 // партия уже распродана. Отсюда — «Исправить приход» (только администратор).
@@ -35,6 +37,8 @@ export function lotForCorrection(r, material, t) {
 
 export default function LotsModal({ material, onClose, onChanged }) {
   const { t } = useTranslation();
+  const { seesMoney } = useAuth();
+  const [revision, setRevision] = useState(0);
   const [rows, setRows] = useState([]);
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -62,8 +66,10 @@ export default function LotsModal({ material, onClose, onChanged }) {
   return (
     <>
       <Modal wide title={t("lotFix.lotsTitle", { name: material.name })} onClose={onClose}>
+        {seesMoney && <LotMoney materialId={material.id} reloadKey={revision} />}
+        {seesMoney && rows.length > 0 && <h3 style={{ margin: "18px 0 8px" }}>{t("cargo.fixTitle")}</h3>}
         {error && <p className="field-error" role="alert">{error}</p>}
-        {!error && rows.length === 0 && <p className="muted">{t("lotFix.noLots")}</p>}
+        {!error && !seesMoney && rows.length === 0 && <p className="muted">{t("lotFix.noLots")}</p>}
         {rows.length > 0 && (
           <div className="row" style={{ justifyContent: "flex-end", margin: "0 0 8px" }}>
             {/* Приход внесли задним числом — пересчитать себестоимость по FIFO (PNL-08). */}
@@ -137,6 +143,7 @@ export default function LotsModal({ material, onClose, onChanged }) {
           onClose={() => setRecalc(false)}
           onDone={() => {
             load();
+            setRevision((n) => n + 1);
             onChanged?.();
           }}
         />
@@ -147,6 +154,7 @@ export default function LotsModal({ material, onClose, onChanged }) {
           onClose={() => setFixing(null)}
           onDone={() => {
             load();
+            setRevision((n) => n + 1);
             onChanged?.();
           }}
         />

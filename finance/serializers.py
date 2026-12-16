@@ -478,6 +478,7 @@ class CashEntrySerializer(serializers.ModelSerializer):
         # касса разойдётся с чеками и объяснить расхождение будет нечем.
         auto_only = {
             CashEntry.Article.SALE,
+            CashEntry.Article.ADVANCE,
             CashEntry.Article.CHANGE,
             CashEntry.Article.REFUND,
             CashEntry.Article.UNPAY,
@@ -522,6 +523,7 @@ class CashEntrySerializer(serializers.ModelSerializer):
     # Направление статей Финансов v3 одно: дивиденды «приходом» — опечатка.
     FIXED_KIND = {
         CashEntry.Article.DIVIDEND: CashEntry.Kind.OUT,
+        CashEntry.Article.DIVIDEND_IN: CashEntry.Kind.IN,
         CashEntry.Article.INVESTOR_IN: CashEntry.Kind.IN,
         CashEntry.Article.INVESTOR_OUT: CashEntry.Kind.OUT,
     }
@@ -536,7 +538,7 @@ class CashEntrySerializer(serializers.ModelSerializer):
         need = self.FIXED_KIND.get(article)
         if need and self._value(attrs, "kind") != need:
             raise serializers.ValidationError({
-                "kind": "Дивиденды и выплата участнику — расход, взнос участника — приход."
+                "kind": "Выплата дивидендов и выплата участнику — расход; полученные дивиденды и взнос участника — приход."
             })
         since, until = self._value(attrs, "period_from"), self._value(attrs, "period_to")
         if article != CashEntry.Article.DIVIDEND:

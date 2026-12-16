@@ -38,7 +38,7 @@ const today = () => new Date().toLocaleDateString("sv-SE");
 // оплатить второй раз. Деньги владельца и займы — финансовая деятельность в
 // ОДДС; ввод начального остатка — вне потока (это не движение денег).
 const MANUAL_ARTICLES = {
-  IN: ["DEPOSIT", "LOAN_IN", "TRANSFER", "OPENING", "OTHER"],
+  IN: ["DEPOSIT", "LOAN_IN", "DIVIDEND_IN", "TRANSFER", "OPENING", "OTHER"],
   OUT: ["OWNER_OUT", "LOAN_OUT", "TRANSFER", "OPENING", "OTHER"],
 };
 // Подсказка под выбранной статьёй — там, где её легко перепутать.

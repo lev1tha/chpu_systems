@@ -34,6 +34,7 @@ from .views import (
 from .v3_views import (
     BillsView, ProfitSplitView,
     AvailableProfitView,
+    OpeningCashView,
     DrillView,
     HomeView,
     OperationsView,
@@ -62,6 +63,7 @@ urlpatterns = [
     path("profit-split/", ProfitSplitView.as_view(), name="finance-profit-split"),
     path("drill/", DrillView.as_view(), name="finance-drill"),
     path("operations/", OperationsView.as_view(), name="finance-operations"),
+    path("opening-cash/", OpeningCashView.as_view(), name="finance-opening-cash"),
     path("available-profit/", AvailableProfitView.as_view(), name="finance-available-profit"),
     path("daily/", DailyReportView.as_view(), name="finance-daily"),
     path("pnl/what-if/", WhatIfView.as_view(), name="finance-pnl-what-if"),

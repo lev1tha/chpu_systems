@@ -196,7 +196,8 @@ def _month_rates(pieces, upto) -> dict:
         # больше целого это дать не должно.
         if mine and (not base or not 0 <= mine / base <= 1):
             base = mine
-        out[month] = max(p["net_profit"] / base, ZERO) if base else ZERO
+        # Полученные дивиденды заработаны не товаром участника — в его долю не идут (D-246).
+        out[month] = max((p["net_profit"] - p["dividends_in"]) / base, ZERO) if base else ZERO
     return out
 
 

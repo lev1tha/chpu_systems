@@ -3,10 +3,13 @@ import { useTranslation } from "react-i18next";
 
 import api from "../../api/api.js";
 import { apiError } from "../../api/errors.js";
+import { useIdempotency } from "../../utils/idempotency.js";
+import ClientPicker from "../ClientPicker.jsx";
 import ExpenseKindFormModal from "../ExpenseKindFormModal.jsx";
 import Field, { focusFirstInvalid } from "../Field.jsx";
 import Modal from "../Modal.jsx";
 import { useUI } from "../UIProvider.jsx";
+import Impact from "./Impact.jsx";
 import { Segmented, som, today } from "./common.jsx";
 
 // Человек говорит «на что» и «сколько». Тип операции (и куда она ляжет в трёх
@@ -20,6 +23,9 @@ export const OP_TYPES = {
   OWNER_IN: { source: "cash", article: "DEPOSIT", kind: "IN" },
   LOAN_IN: { source: "cash", article: "LOAN_IN", kind: "IN" },
   LOAN_OUT: { source: "cash", article: "LOAN_OUT", kind: "OUT" },
+  // Аванс принимает карточка клиента: у него своя запись, по ней его и зачтут.
+  ADVANCE: { source: "cash", article: "ADVANCE", kind: "IN" },
+  DIVIDEND_IN: { source: "cash", article: "DIVIDEND_IN", kind: "IN" },
   INVESTOR_IN: { source: "cash", article: "INVESTOR_IN", kind: "IN" },
   INVESTOR_OUT: { source: "cash", article: "INVESTOR_OUT", kind: "OUT" },
 };
@@ -27,19 +33,28 @@ export const OP_TYPES = {
 // Статьи, которых нет среди видов расхода: это движение денег, а не трата цеха.
 const OWNER_TYPES = ["DIVIDEND", "WITHDRAWAL"];
 const OTHER_TYPES = ["LOAN_OUT", "INVESTOR_OUT"];
-const IN_TYPES = ["OWNER_IN", "LOAN_IN", "INVESTOR_IN"];
+const IN_TYPES = ["ADVANCE", "LOAN_IN", "DIVIDEND_IN", "OWNER_IN", "INVESTOR_IN"];
+// Под «Подробнее» у них ничего нет: всё уже на виду.
+const PLAIN = ["ADVANCE", "OWNER_IN", "INVESTOR_IN", "INVESTOR_OUT"];
+const NOTES = ["ADVANCE", "LOAN_OUT", "INVESTMENT_DEBT"];
 const articleOf = (row) => (OP_TYPES[row.type].source === "expense" ? `k:${row.kind}` : `t:${row.type}`);
 
 const blank = (preset) => ({
   type: "EXPENSE", kind: "", name: "", amount: "", date: today(), account: "CASH", note: "",
   month: "", life: "", mode: "PAID", counterparty: "", period_from: "", period_to: "", participant: "",
+  client: "", debt: 0, offset: true,
   ...preset,
 });
 
-/** `op` — запись из журнала операций: окно открывается на правку. */
-export default function OperationModal({ op, preset, kinds, readOnly, onKindsChanged, onClose, onSaved }) {
+/** `op` — запись из журнала операций: окно открывается на правку.
+ *  `preset.incoming` — «+ Приход»: вместо статей расхода — откуда деньги. */
+export default function OperationModal({ op, preset, kinds, threshold, readOnly: viewer, onKindsChanged, onClose, onSaved }) {
   const { t } = useTranslation();
   const { toast, confirm } = useUI();
+  const idem = useIdempotency();
+  const isAdvance = (op?.type || "") === "ADVANCE";
+  // Принятый аванс не правят: его зачитывают или отменяют в карточке клиента.
+  const readOnly = viewer || isAdvance;
   const [f, setF] = useState(() => (op
     ? blank({
         type: op.type, kind: op.kind || "", name: op.source === "expense" ? op.name || "" : "",
@@ -62,17 +77,18 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
 
   const spec = OP_TYPES[f.type];
   const isExpense = spec.source === "expense";
-  const incoming = IN_TYPES.includes(f.type);
+  const incoming = !!preset?.incoming || IN_TYPES.includes(f.type);
+  const kindRow = kinds.find((k) => String(k.id) === String(f.kind));
   const isInvest = f.type === "INVESTMENT";
   const isInvestor = f.type === "INVESTOR_IN" || f.type === "INVESTOR_OUT";
 
   // Частые статьи и счёт прошлого раза — из последних записей, а не из настроек.
   useEffect(() => {
-    if (op) return;
+    if (op || preset?.incoming) return;
     const from = new Date(Date.now() - 120 * 864e5).toISOString().slice(0, 10);
     api.get("/finance/operations/", { params: { date_from: from, date_to: today() } })
       .then((res) => setRecent(res.data.rows.filter((x) => Number(x.amount) < 0 && !x.cashless))).catch(() => {});
-  }, [op]);
+  }, [op, preset?.incoming]);
 
   useEffect(() => {
     if (f.type === "DIVIDEND" && !available) {
@@ -93,7 +109,7 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
   recent.forEach((x) => { counts[articleOf(x)] = (counts[articleOf(x)] || 0) + 1; });
   const label = (key) => (key[0] === "t" ? t(`fin3.op.${key.slice(2)}`) : options.find((k) => String(k.id) === key.slice(2))?.name);
   const frequent = Object.keys(counts).filter(label).sort((x, y) => counts[y] - counts[x]);
-  const chips = [...new Set([...frequent, ...options.map((k) => `k:${k.id}`)])].slice(0, 5);
+  const chips = incoming ? IN_TYPES.map((k) => `t:${k}`) : [...new Set([...frequent, ...options.map((k) => `k:${k.id}`)])].slice(0, 5);
 
   function pick(key, fresh) {
     if (key === "__new") return setNewKind(true);
@@ -107,6 +123,8 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
       // Комментарий у траты и у кассовой записи в разных полях — при смене статьи переносим.
       name: kind ? f.name || f.note : "", note: kind ? "" : f.note || f.name,
       ...(before?.account ? { account: before.account } : {}),
+      ...(key !== "t:ADVANCE" && !["CASH", "BANK"].includes(f.account) ? { account: "BANK" } : {}),
+      ...(key === "t:ADVANCE" && f.account === "BANK" ? { account: "MBANK" } : {}),
     });
   }
   const investors = (people || []).filter((p) => !p.is_owner && (!p.is_archived || String(p.id) === String(f.participant)));
@@ -122,11 +140,13 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
     const bad = {};
     if (!(Number(f.amount) > 0)) bad.amount = t("fin3.needAmount");
     if (!picked || (isExpense && !f.kind)) bad.kind = t("fin3.needKind");
+    if (f.type === "ADVANCE" && !f.client) bad.client = t("fin3.needClient");
     if (isInvestor && !f.participant) bad.participant = t("fin3.needInvestor");
     if (Object.keys(bad).length) {
       setErr(bad);
       return focusFirstInvalid();
     }
+    if (f.type === "ADVANCE") return saveAdvance();
     setBusy(true);
     const url = isExpense ? "/finance/expense-entries/" : "/finance/cash/";
     const body = isExpense
@@ -165,6 +185,27 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
     }
   }
 
+  async function saveAdvance() {
+    setBusy(true);
+    const body = { amount: f.amount, method: f.account, paid_on: f.date, note: f.note, offset_debt: f.debt > 0 && f.offset };
+    try {
+      const { data } = await api.post(`/clients/clients/${f.client}/advances/`, body, {
+        headers: { "Idempotency-Key": idem.keyFor(JSON.stringify([f.client, body])) },
+      });
+      idem.done();
+      toast(Number(data.to_debt) > 0
+        ? t("clients.advanceOffsetDone", { sum: som(data.accepted), debt: som(data.to_debt), advance: som(data.advance?.amount || 0) })
+        : t("clients.advanceDone", { sum: som(data.amount) }));
+      onSaved();
+      onClose();
+    } catch (e) {
+      idem.failed(e);
+      toast(apiError(e, t("common.error")), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove() {
     if (!(await confirm(t("fin3.deleteConfirm", { sum: som(f.amount) })))) return;
     setBusy(true);
@@ -198,7 +239,7 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
             {list.map((k) => <option key={k.id} value={`k:${k.id}`}>{k.name}</option>)}
           </optgroup>
         ))}
-      {!op && [["grpOwner", OWNER_TYPES], ["grpOther", OTHER_TYPES], ["moneyIn", IN_TYPES]].map(([g, list]) => (
+      {!op && [["grpOwner", OWNER_TYPES], ["grpOther", OTHER_TYPES]].map(([g, list]) => (
         <optgroup key={g} label={t(`fin3.${g}`)}>
           {list.map((k) => <option key={k} value={`t:${k}`}>{t(`fin3.op.${k}`)}</option>)}
         </optgroup>
@@ -217,6 +258,32 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
               </Field>
             </div>
           );
+  const clientField = f.type === "ADVANCE" && !op && (
+    <>
+      <Field label={t("fin3.client")} required error={err.client}>
+        <ClientPicker value={f.client} onChange={(id, c) => set({ client: id || "", debt: Number(c?.debt) || 0 })} />
+      </Field>
+      {f.debt > 0 && (
+        <label className="fin-check">
+          <input type="checkbox" checked={f.offset} onChange={(e) => set({ offset: e.target.checked })} />
+          <span>
+            <strong>{t("clients.advanceOffset", { debt: som(f.debt) })}</strong>
+            <small className="muted">{f.offset ? t("clients.advanceOffsetHint") : t("clients.advanceOffsetOff")}</small>
+          </span>
+        </label>
+      )}
+    </>
+  );
+  // Чем операция станет в отчётах. Покупка дешевле порога — обычный расход.
+  const capital = op ? !!op.useful_life_months : !(Number(f.amount) < Number(threshold || 0));
+  const rule = !picked ? null
+    : f.type === "INVESTMENT"
+      ? op?.asset ? "INSTALMENT" : !capital ? "EXPENSE"
+        : f.mode === "OPENING" || op?.is_opening ? "INVESTMENT_OPENING" : f.mode === "PAID" ? "INVESTMENT" : "INVESTMENT_DEBT"
+      : f.type === "EXPENSE" ? (["TAX", "INTEREST"].includes(kindRow?.role) ? kindRow.role : "EXPENSE")
+        // Деньги клиента с долгом сначала гасят долг: авансом станет только остаток.
+        : f.type === "ADVANCE" && f.debt > 0 && f.offset && !(Number(f.amount) > f.debt) ? null : f.type;
+  const impactSum = f.type === "ADVANCE" && f.debt > 0 && f.offset ? Number(f.amount) - f.debt : f.amount;
   const commentField = (
           <div className="full">
             <Field label={t("fin3.comment")}>
@@ -230,9 +297,9 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
   return (
     <>
       <Modal
-        title={op ? t(`fin3.op.${f.type}`) : t(incoming ? "fin3.moneyIn" : "fin3.newExpense")}
+        title={op ? t(`fin3.op.${f.type}`) : t(incoming ? "fin3.newIncome" : "fin3.newExpense")}
         onClose={onClose}
-        footer={readOnly ? <button onClick={onClose}>{t("common.close")}</button> : (
+        footer={readOnly ? <button type="button" onClick={onClose}>{t("common.close")}</button> : (
           <>
             {op && <button className="ghost row-danger" disabled={busy} onClick={remove}>{t("common.delete")}</button>}
             {op && <button className="secondary" onClick={onClose}>{t("common.cancel")}</button>}
@@ -252,22 +319,29 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
                 {chips.map((k) => (
                   <button key={k} type="button" aria-pressed={article === k} className={article === k ? "on" : ""} onClick={() => pick(k)}>{label(k)}</button>
                 ))}
-                <select aria-label={t("fin3.otherArticle")} aria-invalid={err.kind ? true : undefined} className={article && !chips.includes(article) ? "on" : ""}
+                {!incoming && <select aria-label={t("fin3.otherArticle")} aria-invalid={err.kind ? true : undefined} className={article && !chips.includes(article) ? "on" : ""}
                   value={chips.includes(article) ? "" : article} onChange={(e) => e.target.value && pick(e.target.value)}>
                   <option value="" hidden>{t("fin3.otherArticle")}</option>
                   {articleOptions.props.children.slice(1)}
-                </select>
+                </select>}
               </div>
               {err.kind && <p className="field-error" role="alert">{err.kind}</p>}
             </div>
             {investorField}
+            {clientField}
             {commentField}
             <div className="op-line">
+              <label className="op-date">
+                <span>{t("fin3.payDate")}</span>
+                <input type="date" max={today()} value={f.date} onChange={(e) => set({ date: e.target.value })} />
+              </label>
               {!(isInvest && f.mode !== "PAID") && (
                 <Segmented label={t(incoming ? "fin3.whereTo" : "fin3.whereFromAcc")} value={f.account} onChange={(v) => set({ account: v })}
-                  options={[{ key: "CASH", label: t("fin3.cashShort") }, { key: "BANK", label: t("fin3.bankShort") }]} />
+                  options={f.type === "ADVANCE"
+                    ? [{ key: "CASH", label: t("fin3.cashShort") }, { key: "MBANK", label: "MBank" }, { key: "DEMIRBANK", label: "DemirBank" }]
+                    : [{ key: "CASH", label: t("fin3.cashShort") }, { key: "BANK", label: t("fin3.bankShort") }]} />
               )}
-              {!more && <button type="button" className="ghost fin-more" onClick={() => setMore(true)}>{t("fin3.todayMore")}</button>}
+              {!more && picked && !PLAIN.includes(f.type) && <button type="button" className="ghost fin-more" onClick={() => setMore(true)}>{t("fin3.todayMore")}</button>}
             </div>
           </div>
         )}
@@ -287,9 +361,11 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
             </Field>
           )}
           {op && accountField}
-          <Field label={t("cash.date")}>
-            <input type="date" value={f.date} disabled={readOnly} onChange={(e) => set({ date: e.target.value })} />
-          </Field>
+          {op && (
+            <Field label={t("fin3.payDate")}>
+              <input type="date" value={f.date} disabled={readOnly} onChange={(e) => set({ date: e.target.value })} />
+            </Field>
+          )}
           {isInvest && !op && more && (
             <Field label={t("fin3.howBought")}>
               <select value={f.mode} onChange={(e) => set({ mode: e.target.value })}>
@@ -315,8 +391,8 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
             </Field>
           )}
           {op && commentField}
-          {!isExpense && !isInvestor && f.type !== "OWNER_IN" && more && (
-            <Field label={f.type.startsWith("LOAN") ? t("fin3.lender") : t("fin3.receiver")}>
+          {!isExpense && !PLAIN.includes(f.type) && more && (
+            <Field label={f.type === "DIVIDEND_IN" ? t("fin3.payer") : f.type.startsWith("LOAN") ? t("fin3.lender") : t("fin3.receiver")}>
               <input value={f.counterparty} disabled={readOnly} placeholder={t("fin3.optional")} onChange={(e) => set({ counterparty: e.target.value })} />
             </Field>
           )}
@@ -343,7 +419,8 @@ export default function OperationModal({ op, preset, kinds, readOnly, onKindsCha
             )}
           </p>
         )}
-        {picked && (op || f.type !== "EXPENSE") && <p className="fin-lands"><strong>{t("fin3.landsIn")}</strong> {t(`fin3.lands.${isInvest && f.mode !== "PAID" ? `INVESTMENT_${f.mode}` : f.type}`)}</p>}
+        <Impact rule={rule} amount={impactSum} date={f.date} month={f.type === "EXPENSE" ? f.month : ""} life={f.life} />
+        {NOTES.includes(rule) && <p className="fin-lands">{t(`fin3.lands.${rule}`)}</p>}
       </Modal>
       {newKind && (
         <ExpenseKindFormModal

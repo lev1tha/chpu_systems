@@ -275,6 +275,9 @@ def _pnl(line, d_from, d_to):
         return "Проценты по займам", -p[line], _expense_rows(d_from, d_to, chart.INTEREST)
     if line == "tax":
         return p["tax_label"], -p[line], _tax_rows(d_from, d_to)
+    if line == "dividends_in":
+        rows = [_cash_row(e) for e in _cash_entries(d_from, d_to) if e.article == A.DIVIDEND_IN]
+        return "Дивиденды полученные", p[line], rows
     above = [
         sub("gross", "Валовая прибыль", p["gross_profit"]), sub("opex", "Расходы цеха", -p["opex"]["total"]),
         sub("opex_cash_manual", "Расходы, внесённые в кассе", -p["opex_cash_manual"]),
@@ -284,7 +287,7 @@ def _pnl(line, d_from, d_to):
     if line == "operating":
         return "Операционная прибыль", p["operating_profit"], [r for r in above if r["amount"]]
     if line == "net":
-        above += [sub("interest", "Проценты по займам", -p["interest"]), sub("tax", p["tax_label"], -p["tax"])]
+        above += [sub("dividends_in", "Дивиденды полученные", p["dividends_in"]), sub("interest", "Проценты по займам", -p["interest"]), sub("tax", p["tax_label"], -p["tax"])]
         return "Чистая прибыль", p["net_profit"], [r for r in above if r["amount"]]
     raise UnknownLine(line)
 
@@ -301,23 +304,36 @@ def _cash_flow(line, d_from, d_to):
     if line in ("opening", "closing"):
         day = d_from - timedelta(days=1) if line == "opening" else d_to
         if line == "closing":
-            return "Стало на конец", cf["closing"], [
-                sub("opening", "Было на начало", cf["opening"]),
-                sub("net", "Изменение за период", cf["net_flow"] + cf["outside"])]
+            rows = [sub("opening", "Остаток на начало периода", cf["opening"]),
+                    sub("net", "Чистый денежный поток", cf["net_flow"])]
+            if cf["sections"][chart.OUTSIDE]["lines"]:
+                rows.append(sub("section:outside", chart.CASH_SECTIONS[chart.OUTSIDE], cf["outside"]))
+            return "Остаток на конец периода", cf["closing"], rows
         labels = dict(CashEntry.Account.choices)
-        return "Было на начало", cf["opening"], [
+        return "Остаток на начало периода", cf["opening"], [
             _r(str(labels[acc]), v, date=day, link=_link("cash", "")) for acc, v in _balances(day).items()]
     if line == "net":
-        from .statement import SECTION_LABELS
+        # Инвестиции на экране плюсом, а в потоке — вычитаются: здесь они своим
+        # настоящим знаком, иначе итог не сложился бы.
+        return "Чистый денежный поток", cf["net_flow"], [
+            sub(f"flow:{s}" if s == chart.INVESTING else f"section:{s}",
+                "Вложено в активы (вычитается)" if s == chart.INVESTING else chart.CASH_SECTIONS[s], d["total"])
+            for s, d in cf["sections"].items() if d["lines"] and s in chart.FLOW_SECTIONS]
+    if line == f"flow:{chart.INVESTING}":
+        rows = [_cash_row(e) for e in _cash_entries(d_from, d_to) if (classify(e) or [None])[0] == chart.INVESTING]
+        return "Вложено в активы (вычитается)", cf["sections"][chart.INVESTING]["total"], rows
+    if line == "operating:expenses":
+        from .statement import expense_lines
 
-        return "Изменение за период", cf["net_flow"] + cf["outside"], [
-            sub(f"section:{s}", SECTION_LABELS[s], d["total"]) for s, d in cf["sections"].items() if d["lines"]]
+        shop = expense_lines(cf, pnl(d_from, d_to))[1]
+        return "Расходы цеха (статьи из ОПиУ)", total(ln["amount"] for ln in shop), [
+            sub(f"operating:{ln['key']}", ln["label"], ln["amount"]) for ln in shop]
     if line.startswith("section:"):
         data = cf["sections"].get(line[8:])
         if data is None:
             raise UnknownLine(line)
-        return data["label"], data["total"], [
-            sub(f"{line[8:]}:{ln['key']}", ln["label"], ln["amount"]) for ln in data["lines"]]
+        return data["label"], chart.shown(line[8:], data["total"]), [
+            sub(f"{line[8:]}:{ln['key']}", ln["label"], chart.shown(line[8:], ln["amount"])) for ln in data["lines"]]
     section, _sep, key = line.partition(":")
     if section not in cf["sections"] or not key:
         raise UnknownLine(line)
@@ -325,10 +341,12 @@ def _cash_flow(line, d_from, d_to):
     for e in _cash_entries(d_from, d_to):
         place = classify(e)
         if place and place[0] == section and place[1] == key:
-            rows.append(_cash_row(e))
+            rows.append(_cash_row(e, chart.shown(section, e.signed_amount)))
             label = place[2]
     amount = total(ln["amount"] for ln in cf["sections"][section]["lines"] if ln["key"] == key)
-    return label or "Операции", amount, rows
+    if label is None and key.startswith("kind:") and key[5:].isdigit():
+        label = ExpenseKind.objects.filter(pk=int(key[5:])).values_list("name", flat=True).first()
+    return label or "Операции", chart.shown(section, amount), rows
 
 
 # --- Баланс ------------------------------------------------------------------------

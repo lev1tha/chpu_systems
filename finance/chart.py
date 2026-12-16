@@ -30,6 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .models import CashEntry, ExpenseKind
+from .periods import local_day
 
 # --- ОДДС: разделы ------------------------------------------------------------
 
@@ -47,6 +48,15 @@ CASH_SECTIONS = {
     OUTSIDE: "Вне потока (не меняют итог денег)",
 }
 FLOW_SECTIONS = (OPERATING, INVESTING, FINANCING)
+
+
+def shown(section, amount):
+    """Как сумма раздела ОДДС стоит НА ЭКРАНЕ (D-244).
+
+    Покупка оборудования — не потеря, а превращение денег в актив, поэтому
+    вложенное показывается плюсом. В самих расчётах (`cash_flow`, сверка,
+    остатки) знак настоящий: деньги ушли, и из потока вложенное вычитается."""
+    return -amount if section == INVESTING else amount
 
 # --- ОПиУ: строки -------------------------------------------------------------
 #
@@ -69,6 +79,7 @@ CASH_COUNT = "cash_count"
 DEPRECIATION = "depreciation"
 DISPOSAL = "disposal"
 INTEREST = "interest"
+DIVIDENDS_IN = "dividends_in"
 TAX = "tax"
 TAX_CASH = "tax_cash"      # та же строка налога, основа «по кассе» (только подпись)
 
@@ -84,6 +95,7 @@ PNL_LINES = {
     CASH_COUNT: "Недостача / излишек кассы",
     DEPRECIATION: "Амортизация",
     DISPOSAL: "Списание выбывшего оборудования",
+    DIVIDENDS_IN: "Дивиденды полученные",
     INTEREST: "Проценты по займам",
     TAX: "Налог ({rate} % от выручки)",
     TAX_CASH: "Налог ({rate} % от полученных денег)",
@@ -146,12 +158,22 @@ CAPEX_EXPENSED = Mapping(
     note="Покупка дешевле порога капвложения: расход сразу, в ОДДС — операционная (IAS 7, п. 16).",
 )
 
+# Деньги по заказу, который ещё не стал выручкой (неподтверждённый онлайн-заказ,
+# частичная оплата продажи по счёту): тот же аванс, что и без заказа (D-243).
+# День признания позже дня оплаты остаётся таким навсегда, поэтому строка
+# прошлого месяца от подтверждения заказа не переезжает.
+CLIENT_PREPAID = Mapping(
+    None, OPERATING, "client_advances", "Авансы от клиентов (ещё не выручка)",
+    note="Деньги пришли раньше выручки: в ОПиУ — когда заказ станет продажей, до того — обязательство в Балансе.",
+)
+
 # Статья кассы → строки. Для записей, привязанных к трате, статья не важна —
 # решает роль вида (`for_cash_entry`).
 ARTICLES = {
     # Оплата и сдача — одни и те же деньги клиента: принёс, получил сдачу.
     A.SALE: Mapping(None, OPERATING, "clients", "Поступления от клиентов",
                     note="Выручка в ОПиУ — по дате заказа, не по оплате."),
+    A.ADVANCE: CLIENT_PREPAID,
     A.CHANGE: Mapping(None, OPERATING, "clients", "Поступления от клиентов"),
     # D-18: откаты — отдельной строкой, мимо ОПиУ.
     A.UNPAY: Mapping(None, OPERATING, "unpay", "Откаты оплат и удалённые заказы",
@@ -171,14 +193,16 @@ ARTICLES = {
                      note="Без статьи: в прибыль не идёт, в сверке — своей строкой."),
     A.DEPOSIT: Mapping(None, FINANCING, "owner_in", "Вложения владельца"),
     A.OWNER_OUT: Mapping(None, FINANCING, "owner_out", "Изъятия владельца"),
-    A.DIVIDEND: Mapping(None, FINANCING, "dividends", "Дивиденды",
+    A.DIVIDEND: Mapping(None, FINANCING, "dividends", "Дивиденды выплаченные",
                         note="Распределение прибыли: ОПиУ не трогает, уменьшает нераспределённую прибыль."),
+    A.DIVIDEND_IN: Mapping(DIVIDENDS_IN, FINANCING, "dividends_in", "Дивиденды полученные",
+                           note="Доход не от работы цеха: в ОПиУ — ниже операционной прибыли."),
     A.INVESTOR_IN: Mapping(None, FINANCING, "investor_in", "Взносы участников",
                            note="Деньги на закупку: не выручка, а обязательство перед участником."),
     A.INVESTOR_OUT: Mapping(None, FINANCING, "investor_out", "Выплаты участникам",
                             note="Раздел денег с продаж партий: прибыль цеха не меняет."),
-    A.LOAN_IN: Mapping(None, FINANCING, "loan_in", "Получено займов"),
-    A.LOAN_OUT: Mapping(None, FINANCING, "loan_out", "Погашено займов (тело)",
+    A.LOAN_IN: Mapping(None, FINANCING, "loan_in", "Получено займов и кредитов"),
+    A.LOAN_OUT: Mapping(None, FINANCING, "loan_out", "Погашено займов и кредитов (тело)",
                         note="Только тело займа; проценты — тратой вида «Проценты по займам»."),
     A.TRANSFER: Mapping(None, OUTSIDE, "transfer", "Переводы между кассой и банком",
                         note="Свои деньги переложили — итог не меняется (D-6)."),
@@ -223,8 +247,18 @@ def for_article(article) -> Mapping:
     return ARTICLES[article]
 
 
+def is_prepaid(entry) -> bool:
+    """Оплата заказа (или сдача с неё) раньше дня, когда заказ стал выручкой."""
+    if entry.article not in (A.SALE, A.CHANGE) or not entry.receipt_id:
+        return False
+    recognized = entry.receipt.revenue_recognized_at
+    return recognized is None or local_day(recognized) > entry.happened_on
+
+
 def for_cash_entry(entry) -> Mapping:
     """Запись кассы: привязанная к трате — по трате, остальные — по статье."""
     if entry.expense_id:
         return for_expense(entry.expense)
+    if is_prepaid(entry):
+        return CLIENT_PREPAID
     return ARTICLES.get(entry.article, ARTICLES[A.OTHER])

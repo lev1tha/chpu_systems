@@ -100,6 +100,7 @@ def period_rows(d_from, d_to) -> list[list]:
         ["EBITDA", p["ebitda"]],
         ["Амортизация", -(p["depreciation"] + p["disposal"])],
         ["Операционная прибыль", p["operating_profit"]],
+        *([["Дивиденды полученные", p["dividends_in"]]] if p["dividends_in"] else []),
         ["Проценты по займам", -p["interest"]],
         [p["tax_label"], -p["tax"]],
         ["Чистая прибыль", p["net_profit"]],
@@ -111,9 +112,13 @@ def period_rows(d_from, d_to) -> list[list]:
         data = cf["sections"][section]
         if not data["lines"] and section != chart.OPERATING:
             continue
-        rows.append([data["label"], data["by_account"][CASH], data["by_account"][BANK], data["total"]])
+        # Вложенное в активы — плюсом, как на экране (D-244); из потока вычитается.
+        label = data["label"] + (" (вложено; из потока вычитается)" if section == chart.INVESTING else "")
+        rows.append([label, *(chart.shown(section, v) for v in (
+            data["by_account"][CASH], data["by_account"][BANK], data["total"]))])
         for line in data["lines"]:
-            rows.append([f"  {line['label']}", line["by_account"][CASH], line["by_account"][BANK], line["amount"]])
+            rows.append([f"  {line['label']}", *(chart.shown(section, v) for v in (
+                line["by_account"][CASH], line["by_account"][BANK], line["amount"]))])
     rows.append([
         "Чистый денежный поток",
         sum((cf["sections"][s]["by_account"][CASH] for s in chart.FLOW_SECTIONS), ZERO),

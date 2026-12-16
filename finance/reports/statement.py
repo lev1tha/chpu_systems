@@ -11,6 +11,8 @@ from datetime import timedelta
 from django.utils import timezone
 
 from .. import chart
+from ..models import ExpenseKind
+from ..opening_cash import opening_info
 from ..periods import month_end, month_start
 from .balance import available_profit, balance
 from .bridge import bridge
@@ -55,6 +57,7 @@ def pnl_rows(p) -> list[dict]:
         _row("depreciation", "Амортизация", -p["depreciation"], level=0),
         _row("disposal", L[chart.DISPOSAL], -p["disposal"], level=0),
         _row("operating", "Операционная прибыль", p["operating_profit"], kind="total", level=0, always=True),
+        _row("dividends_in", L[chart.DIVIDENDS_IN], p["dividends_in"], level=0),
         _row("interest", L[chart.INTEREST], -p["interest"], level=0),
         _row("tax", p["tax_label"], -p["tax"], level=0),
         _row("net", "Чистая прибыль", p["net_profit"], kind="grand", level=0, always=True),
@@ -62,23 +65,92 @@ def pnl_rows(p) -> list[dict]:
     return rows
 
 
-SECTION_LABELS = {
-    chart.OPERATING: "Работа цеха", chart.INVESTING: "Вложения в оборудование",
-    chart.FINANCING: "Владелец, займы и участники", chart.OUTSIDE: "Переводы и ввод остатков",
-}
+# Строки ОДДС, которые в ОПиУ стоят «Расходами цеха»: статьи одни и те же, а
+# суммы — оплаченное в периоде против начисленного за него.
+PAYROLL_LINES = ("payroll", "expense_manual", "salary_manual")
 
 
-def cash_rows(cf) -> list[dict]:
-    rows = [_row("opening", "Было на начало", cf["opening"], kind="balance", level=0, always=True)]
-    for section in (*chart.FLOW_SECTIONS, chart.OUTSIDE):
+def expense_lines(cf, p) -> tuple[list, list]:
+    """Операционные строки ОДДС → (прочие, расходы цеха по статьям ОПиУ).
+
+    Статьи берутся из ОПиУ (D-247): у каждой рядом — сколько начислено. Статья,
+    которую в периоде начислили, но не оплатили, стоит с нулём денег."""
+    accrued = {r["kind_id"]: r["amount"] for block in p["opex"]["blocks"] for r in block["rows"]}
+    names = {r["kind_id"]: r["name"] for block in p["opex"]["blocks"] for r in block["rows"]}
+    plain, shop = [], []
+    for ln in cf["sections"][chart.OPERATING]["lines"]:
+        (shop if ln["key"].startswith("kind:") or ln["key"] in PAYROLL_LINES else plain).append(dict(ln))
+    by_key = {ln["key"]: ln for ln in shop}
+    if "payroll" in by_key:
+        # Зарплата по ведомости начислена статьёй «Зарплата», выплачена — своей строкой.
+        salary = ExpenseKind.objects.filter(code=ExpenseKind.SALARY).values_list("id", flat=True).first()
+        by_key["payroll"]["accrued"] = accrued.pop(salary, ZERO)
+    for key in ("expense_manual", "salary_manual"):
+        if key in by_key:
+            by_key[key]["accrued"] = -by_key[key]["amount"]
+    for kind_id, amount in accrued.items():
+        line = by_key.get(f"kind:{kind_id}")
+        if line is None:
+            shop.append({"key": f"kind:{kind_id}", "label": names[kind_id], "amount": ZERO, "accrued": amount})
+        else:
+            line["accrued"] = amount
+    return plain, shop
+
+
+def cash_rows(cf, p) -> list[dict]:
+    """ОДДС: остаток на начало → три вида деятельности → чистый поток → остаток на конец."""
+    rows = [_row("opening", "Остаток на начало периода", cf["opening"], kind="balance", level=0, always=True)]
+    for section in chart.FLOW_SECTIONS:
         data = cf["sections"][section]
-        if not data["lines"] and section != chart.OPERATING:
+        rows.append(_row(f"section:{section}", chart.CASH_SECTIONS[section], chart.shown(section, data["total"]),
+                         kind="subtotal", level=0, always=True))
+        if section != chart.OPERATING:
+            rows += [_row(f"{section}:{ln['key']}", ln["label"], chart.shown(section, ln["amount"]))
+                     for ln in data["lines"]]
             continue
-        rows.append(_row(f"section:{section}", SECTION_LABELS[section], data["total"], kind="subtotal", level=0, always=True))
-        rows += [_row(f"{section}:{ln['key']}", ln["label"], ln["amount"]) for ln in data["lines"]]
-    rows.append(_row("net", "Изменение за период", cf["net_flow"] + cf["outside"], kind="total", level=0, always=True))
-    rows.append(_row("closing", "Стало на конец", cf["closing"], kind="grand", level=0, always=True))
+        plain, shop = expense_lines(cf, p)
+        rows += [_row(f"{section}:{ln['key']}", ln["label"], ln["amount"]) for ln in plain if ln["order"] < 40]
+        if shop:
+            rows.append({
+                **_row("operating:expenses", "Расходы цеха (статьи из ОПиУ)", total(ln["amount"] for ln in shop),
+                       kind="group", always=True),
+                "pnl": -p["opex"]["total"] - p["opex_cash_manual"],
+            })
+            rows += [
+                {**_row(f"{section}:{ln['key']}", ln["label"], ln["amount"], level=2,
+                        always=bool(ln.get("accrued"))), "pnl": -ln.get("accrued", ZERO)}
+                for ln in shop
+            ]
+        rows += [_row(f"{section}:{ln['key']}", ln["label"], ln["amount"]) for ln in plain if ln["order"] >= 40]
+    rows.append(_row("net", "Чистый денежный поток", cf["net_flow"], kind="total", level=0, always=True))
+    outside = cf["sections"][chart.OUTSIDE]
+    if outside["lines"]:
+        rows.append(_row("section:outside", chart.CASH_SECTIONS[chart.OUTSIDE], outside["total"],
+                         kind="subtotal", level=0, always=True))
+        rows += [_row(f"outside:{ln['key']}", ln["label"], ln["amount"]) for ln in outside["lines"]]
+    rows.append(_row("closing", "Остаток на конец периода", cf["closing"], kind="grand", level=0, always=True))
     return rows
+
+
+def balance_for_period(d_from, d_to) -> dict:
+    """Баланс на конец периода и, рядом, на его начало: видно, во что
+    превратились деньги — станок за 200 000 это «Деньги» минус 200 000 и
+    «Оборудование» плюс 200 000."""
+    day = min(d_to, timezone.localdate())
+    now = balance(day)
+    before = balance(min(d_from, day) - timedelta(days=1))
+    for part in ("assets", "liabilities", "equity"):
+        shown = {r["key"] for r in now[part]} | {r["key"] for r in before[part]}
+        old = {r["key"]: r["amount"] for r in before["full"][part]}
+        now[part] = [
+            {**r, "start": old[r["key"]], "change": r["amount"] - old[r["key"]]}
+            for r in now["full"][part] if r["key"] in shown
+        ]
+    for key in ("assets_total", "liabilities_total", "equity_total", "sources_total"):
+        now[f"{key}_start"] = before[key]
+    now["start_on"] = before["as_of"]
+    del now["full"]
+    return now
 
 
 @report_scope
@@ -89,8 +161,13 @@ def statement(report, d_from, d_to) -> dict:
     if report == "cash-flow":
         cf = cash_flow(d_from, d_to)
         b = bridge(d_from, d_to)
+        flow = {s: cf["sections"][s]["total"] for s in (*chart.FLOW_SECTIONS, chart.OUTSIDE)}
         return {
-            **out, "rows": cash_rows(cf), "unmatched_transfers": cf["unmatched_transfers"],
+            **out, "rows": cash_rows(cf, pnl(d_from, d_to)),
+            # Формула под таблицей. Вложенное — как на экране, плюсом, и вычитается.
+            "formula": {**flow, "investing": chart.shown(chart.INVESTING, flow["investing"]),
+                        "opening": cf["opening"], "net": cf["net_flow"], "closing": cf["closing"]},
+            "opening_info": opening_info(d_from, d_to), "unmatched_transfers": cf["unmatched_transfers"],
             "bridge": {
                 "net_profit": b["lines"][0]["amount"], "net_cash_flow": b["net_cash_flow"],
                 "unexplained": b["unexplained"],
@@ -101,7 +178,7 @@ def statement(report, d_from, d_to) -> dict:
             },
         }
     # Баланс — снимок на день: будущее ещё не наступило.
-    return {**out, **balance(min(d_to, timezone.localdate()))}
+    return {**out, **balance_for_period(d_from, d_to)}
 
 
 @report_scope

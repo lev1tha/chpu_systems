@@ -212,6 +212,11 @@ def cash_count(d_from, d_to):
     return _signed(_cash(d_from, d_to, article=A.COUNT))
 
 
+def dividends_in(d_from, d_to):
+    """Полученные дивиденды — доход днём поступления денег (D-246)."""
+    return _signed(_cash(d_from, d_to, article=A.DIVIDEND_IN))
+
+
 # --- То, что ложится в прибыль месяцем -------------------------------------------
 
 
@@ -263,7 +268,7 @@ def _cash_base_entries(d_from, d_to):
     Не облагаются второй раз приход, сдача и откат оплаты по чеку, выручка
     которого уже обложена «по начислению» (`taxed_on_accrual`). Возврат клиенту
     остаётся в базе: он поправляет уже обложенную выручку, как и раньше."""
-    qs = _cash(d_from, d_to, article__in=[A.SALE, A.CHANGE, A.REFUND, A.UNPAY]).select_related(
+    qs = _cash(d_from, d_to, article__in=[A.SALE, A.ADVANCE, A.CHANGE, A.REFUND, A.UNPAY]).select_related(
         "receipt"
     ).only(
         "kind", "amount", "happened_on", "article",
@@ -463,7 +468,8 @@ def pnl(d_from=None, d_to=None) -> dict:
     operating = ebitda - dep - disposal
     interest = sums["interest"]
     tax = sums["tax"]
-    net = operating - interest - tax
+    got_dividends = dividends_in(d_from, d_to)
+    net = operating + got_dividends - interest - tax
 
     capex = sum(
         (e.amount for e in once("expense_entries", _load_expenses)
@@ -494,6 +500,7 @@ def pnl(d_from=None, d_to=None) -> dict:
         "depreciation": dep,
         "disposal": disposal,
         "operating_profit": operating,
+        "dividends_in": got_dividends,
         "interest": interest,
         "tax": tax,
         "tax_label": tax_label(rates, bases),
@@ -526,11 +533,14 @@ def pnl_by_day(d_from, d_to) -> list[dict]:
         cogs[day] += amount        # доначисленное карго — часть себестоимости
     manual = defaultdict(lambda: ZERO)
     count = defaultdict(lambda: ZERO)
-    for e in _cash(d_from, d_to, article__in=[A.EXPENSE, A.SALARY, A.COUNT]).only(
+    received = defaultdict(lambda: ZERO)
+    for e in _cash(d_from, d_to, article__in=[A.EXPENSE, A.SALARY, A.COUNT, A.DIVIDEND_IN]).only(
         "article", "kind", "amount", "happened_on", "expense_id"
     ):
         if e.article == A.COUNT:
             count[e.happened_on] += e.signed_amount
+        elif e.article == A.DIVIDEND_IN:
+            received[e.happened_on] += e.signed_amount
         elif not e.expense_id:
             manual[e.happened_on] -= e.signed_amount
     alloc = defaultdict(lambda: defaultdict(lambda: ZERO))
@@ -552,12 +562,13 @@ def pnl_by_day(d_from, d_to) -> list[dict]:
             "opex_cash_manual": manual.get(day, ZERO),
             "cash_count": count.get(day, ZERO),
             "depreciation": alloc["depreciation"].get(day, ZERO) + alloc["disposal"].get(day, ZERO),
+            "dividends_in": received.get(day, ZERO),
             "interest": alloc["interest"].get(day, ZERO),
             "tax": alloc["tax"].get(day, ZERO),
         }
         row["net_profit"] = (
             row["revenue"] - row["cogs"] - row["losses"] - row["opex"] - row["opex_cash_manual"]
-            + row["cash_count"] - row["depreciation"] - row["interest"] - row["tax"]
+            + row["cash_count"] - row["depreciation"] + row["dividends_in"] - row["interest"] - row["tax"]
         )
         rows.append(row)
         day += timedelta(days=1)
@@ -665,6 +676,9 @@ def pnl_year(year: int) -> dict:
     add("operating_pct", "Операционная маржа, %",
         [pct(o, r) for o, r in zip(operating, revenue)], kind="percent")
 
+    received = col(lambda p: p["dividends_in"])
+    if any(received):
+        add("dividends_in", chart.PNL_LINES[chart.DIVIDENDS_IN], received, level=0)
     add("interest", chart.PNL_LINES[chart.INTEREST], neg(lambda p: p["interest"]),
         level=0, hint="interest")
     year_rates = {tax_rate_for(first) for first, _ in months}

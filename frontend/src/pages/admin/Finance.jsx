@@ -22,8 +22,8 @@ import { useUI } from "../../components/UIProvider.jsx";
 import { isCanceled, useLatest } from "../../utils/latest.js";
 
 // «Финансы» v3: четыре вкладки и один период на все. Каждая цифра отчётов
-// раскладывается до операции (`DrillPanel`), всё, что вносят руками, — одной
-// кнопкой «+ Операция». Работа станков и материалы — на «Обзоре».
+// раскладывается до операции (`DrillPanel`), всё, что вносят руками, — кнопками
+// «+ Приход» и «+ Расход». Работа станков и материалы — на «Обзоре».
 const TABS = ["home", "reports", "operations", "settings"];
 const stored = (key, fallback, allowed) => {
   try {
@@ -43,7 +43,7 @@ const remember = (key, value) => {
 // Статьи кассы, которые правятся окном операции, и их тип.
 const OP_BY_ARTICLE = {
   DIVIDEND: "DIVIDEND", OWNER_OUT: "WITHDRAWAL", DEPOSIT: "OWNER_IN", LOAN_IN: "LOAN_IN", LOAN_OUT: "LOAN_OUT",
-  INVESTOR_IN: "INVESTOR_IN", INVESTOR_OUT: "INVESTOR_OUT",
+  INVESTOR_IN: "INVESTOR_IN", INVESTOR_OUT: "INVESTOR_OUT", DIVIDEND_IN: "DIVIDEND_IN", ADVANCE: "ADVANCE",
 };
 
 export default function Finance() {
@@ -145,6 +145,7 @@ export default function Finance() {
         </div>
         <div className="fin-head-actions">
           <PeriodSelect value={code} onChange={setCode} />
+          {!readOnly && <button type="button" className="secondary" onClick={() => setOp({ preset: { incoming: true } })}>+ {t("fin3.income")}</button>}
           {!readOnly && <button type="button" onClick={() => setOp({ preset: {} })}>+ {t("fin3.op.EXPENSE")}</button>}
         </div>
       </div>
@@ -159,7 +160,7 @@ export default function Finance() {
           onReport={(f) => { setForm(f); setTab("reports"); }} />
       ))}
       {tab === "reports" && (
-        <ReportsTab form={form} onForm={setForm} period={period} label={periodLabel(code)} revision={revision}
+        <ReportsTab form={form} onForm={setForm} period={period} label={periodLabel(code)} revision={revision} readOnly={readOnly} onChanged={reload}
           onDrill={(report, line) => setDrill({ report, line })} />
       )}
       {tab === "operations" && (
@@ -187,7 +188,7 @@ export default function Finance() {
           onPay={(p) => setOp({ preset: { type: "INVESTOR_OUT", participant: p.id, amount: Number(p.totals.payable) > 0 ? p.totals.payable : "" } })} />
       )}
       {op && (
-        <OperationModal op={op.op} preset={op.preset} kinds={kinds} readOnly={readOnly} onKindsChanged={loadKinds}
+        <OperationModal threshold={settings?.capitalization_threshold} op={op.op} preset={op.preset} kinds={kinds} readOnly={readOnly} onKindsChanged={loadKinds}
           onClose={() => setOp(null)} onSaved={reload} />
       )}
     </>

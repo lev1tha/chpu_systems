@@ -106,6 +106,32 @@ class DrillView(_PeriodView):
             return Response({"detail": "Нет такой строки в отчёте."}, status=status.HTTP_404_NOT_FOUND)
 
 
+class OpeningCashView(APIView):
+    """GET/POST /api/finance/opening-cash/?date_from=&date_to= — остаток денег на
+    начало периода. POST {accounts: {CASH: "100000", BANK: null}}: число —
+    вписать, null — снова переносить с прошлого периода."""
+
+    permission_classes = [IsAdminOrAccountantRead]
+
+    def get(self, request):
+        from .opening_cash import opening_info
+
+        try:
+            return Response(opening_info(*_period(request)))
+        except BadPeriod as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+    def post(self, request):
+        from .opening_cash import OpeningRejected, set_opening
+
+        accounts = request.data.get("accounts")
+        try:
+            return Response(set_opening(
+                *_period(request), accounts if isinstance(accounts, dict) else {}, user=request.user))
+        except (BadPeriod, OpeningRejected) as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
 class AvailableProfitView(APIView):
     """GET /api/finance/available-profit/ — сколько можно распределить."""
 
@@ -119,6 +145,7 @@ class AvailableProfitView(APIView):
 
 A = CashEntry.Article
 OPERATION_TYPES = {
+    A.ADVANCE: "ADVANCE", A.DIVIDEND_IN: "DIVIDEND_IN",
     A.DIVIDEND: "DIVIDEND", A.OWNER_OUT: "WITHDRAWAL", A.DEPOSIT: "OWNER_IN",
     A.LOAN_IN: "LOAN_IN", A.LOAN_OUT: "LOAN_OUT",
     A.INVESTOR_IN: "INVESTOR_IN", A.INVESTOR_OUT: "INVESTOR_OUT",
@@ -129,7 +156,7 @@ class OperationsView(_PeriodView):
     """GET /api/finance/operations/?date_from=&date_to=&type=&kind=&search=
 
     Один журнал всего, что вносят руками: расходы, инвестиции, дивиденды,
-    изъятия, вложения, займы, расчёты с инвесторами. Оплаты клиентов и
+    изъятия, вложения, займы, авансы, расчёты с инвесторами. Оплаты клиентов и
     поставщиков — в «Кассе» и «Накладных». `type` — через запятую."""
 
     def build(self, request, d_from, d_to):
@@ -158,7 +185,7 @@ class OperationsView(_PeriodView):
                     "name": e.name, "note": e.note,
                     "account": "" if e.is_cashless else e.account, "who": e.created_by.username if e.created_by_id else "",
                     "amount": -e.amount, "cashless": e.is_cashless, "period": e.period,
-                    "useful_life_months": e.useful_life_months,
+                    "useful_life_months": e.useful_life_months, "is_opening": e.is_opening, "asset": e.asset_id,
                 })
         articles = [a for a, t in OPERATION_TYPES.items() if not types or t in types]
         if articles and not kind:
@@ -177,7 +204,7 @@ class OperationsView(_PeriodView):
                     "account": e.account, "who": e.created_by.username if e.created_by_id else "",
                     "amount": e.signed_amount, "cashless": False,
                     "period_from": e.period_from, "period_to": e.period_to, "participant": e.participant_id,
-                    "counterparty": e.counterparty,
+                    "counterparty": e.counterparty, "is_auto": e.is_auto,
                 })
         rows.sort(key=lambda r: (r["date"], r["created_at"]), reverse=True)
         return Response({

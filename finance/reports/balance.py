@@ -165,9 +165,9 @@ def balance(day=None) -> dict:
         ("accrued", "Зарплата и расходы к оплате", accrued),
         ("tax_payable", "Налог к уплате", tax),
         ("unconfirmed", "Продажи по счёту: выручка ждёт оплаты", waiting),
-        ("client_money", "Авансы и сдача клиентов", held + opening["advances_left"]),
+        ("client_money", "Авансы клиентов и сдача (ещё не выручка)", held + opening["advances_left"]),
         ("equipment_debt", "Долг за оборудование", equipment_owed),
-        ("loans", "Займы", loans_owed),
+        ("loans", "Займы и кредиты", loans_owed),
         ("investors", "Участникам: вложенное и доля в прибыли", investors_owed),
     ]
     dividends = -article_total(A.DIVIDEND, day)
@@ -183,6 +183,9 @@ def balance(day=None) -> dict:
         ("withdrawals", "Изъятия владельца", -withdrawals),
         ("other", "Прочие движения кассы", line["other"]),
     ]
+
+    def full(rows):
+        return [{"key": k, "label": label, "amount": v} for k, label, v in rows]
 
     def build(rows, always=()):
         return [{"key": k, "label": label, "amount": v} for k, label, v in rows if v or k in always]
@@ -207,6 +210,8 @@ def balance(day=None) -> dict:
         "assets": build(asset_rows, ("cash", "stock", "receivables")),
         "liabilities": build(liability_rows, ("payables",)),
         "equity": build(equity_rows, ("owner_in", "retained")),
+        # Все строки, и нулевые: по ним Баланс сравнивает начало периода с концом.
+        "full": {"assets": full(asset_rows), "liabilities": full(liability_rows), "equity": full(equity_rows)},
         "assets_total": assets_total, "liabilities_total": liabilities_total, "equity_total": equity_total,
         "sources_total": liabilities_total + equity_total,
         "gap": gap, "balanced": abs(gap) < 1,

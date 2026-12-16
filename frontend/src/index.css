@@ -3428,6 +3428,44 @@ button.fin-alert { height: auto; text-align: left; white-space: normal; border: 
 .fin-table tbody tr:last-child > * { border-bottom: 0; }
 .fin-table .r, .plain-table .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fin-table .l1 { padding-left: 34px; color: var(--ink-secondary); }
+.fin-table .l2 { padding-left: 52px; color: var(--ink-secondary); }
+.fin-table .k-group > * { color: var(--ink); font-weight: 600; }
+.fin-table th[scope="row"] small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--ink-muted); }
+.fin-table .was, .fin-table .diff { color: var(--ink-muted); font-weight: 400; }
+button.fin-inline { display: inline; height: auto; min-height: 0; padding: 0; font-size: inherit; color: var(--accent-ink); text-decoration: underline; }
+/* Формула под ОДДС: слагаемые в строку, под каждым — что это. */
+.fin-formula h3 { margin: 0 0 10px; }
+.fin-formula > div { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 8px 0; }
+.fin-formula > div + div { border-top: 1px solid var(--hairline); }
+.fin-formula span { display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.fin-formula i { font-style: normal; color: var(--ink-muted); }
+.fin-formula b { font-size: 16px; white-space: nowrap; }
+.fin-formula small { grid-column: 2; font-size: 12px; color: var(--ink-muted); }
+.fin-formula .res b { color: var(--accent-ink); }
+.fin-formula p { margin: 8px 0 0; font-size: 13px; }
+/* «Куда попадёт»: операция в трёх отчётах ещё до записи. */
+.fin-impact { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--canvas); }
+.fin-impact h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.fin-impact dl { margin: 0; }
+.fin-impact-form { display: grid; grid-template-columns: 72px 1fr; gap: 12px; padding: 7px 0; font-size: 14px; }
+.fin-impact-form + .fin-impact-form { border-top: 1px solid var(--hairline); }
+.fin-impact dt { font-weight: 600; }
+.fin-impact dd { margin: 0; min-width: 0; }
+.fin-impact dd > div { display: flex; justify-content: space-between; gap: 12px; }
+.fin-impact small { display: block; font-size: 12px; color: var(--ink-muted); }
+.fin-impact dd strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fin-check { display: flex; align-items: flex-start; gap: 10px; margin: -6px 0 18px; cursor: pointer; }
+.fin-check input { width: 18px; height: 18px; min-height: 0; margin-top: 2px; }
+.fin-check small { display: block; font-size: 12px; }
+.op-date { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--ink-muted); }
+.op-date input { width: auto; }
+@media (max-width: 640px) {
+  .fin-table .was { display: none; }
+  .fin-head-actions, .fin-period { width: 100%; }
+  .fin-head-actions > button { flex: 1; height: 48px; }
+  .fin-table th, .fin-table td { padding-left: 12px; padding-right: 12px; }
+  .fin-table .l1 { padding-left: 22px; } .fin-table .l2 { padding-left: 32px; }
+}
 .fin-table .info > * { color: var(--ink-muted); font-size: 13px; }
 .fin-table .k-subtotal > * { font-weight: 600; }
 .fin-table .k-total > *, .fin-table .k-balance > * { font-weight: 700; }

@@ -55,7 +55,7 @@ from .quarters import add_quarters, quarter_meta
 from .scope import once, report_scope
 
 A = CashEntry.Article
-CLIENT_ARTICLES = (A.SALE, A.CHANGE, A.UNPAY, A.REFUND)
+CLIENT_ARTICLES = (A.SALE, A.ADVANCE, A.CHANGE, A.UNPAY, A.REFUND)
 
 # Знак строки — влияние на деньги: плюс — денег стало больше, чем прибыли,
 # минус — меньше. Поэтому названия нейтральные («Долг клиентов»), а не «рост
@@ -380,7 +380,8 @@ def bridge(d_from=None, d_to=None) -> dict:
         ("opening_balances", opening_flows(d_from, d_to)),
         ("tax_payable", p["tax"] - tax_paid),
         ("capex", cf["sections"][chart.INVESTING]["total"]),
-        ("financing", cf["sections"][chart.FINANCING]["total"]),
+        # Полученные дивиденды уже сидят в чистой прибыли — второй раз не считаем.
+        ("financing", cf["sections"][chart.FINANCING]["total"] - p["dividends_in"]),
         ("other", other),
     ]
     explained = total(v for _, v in lines)

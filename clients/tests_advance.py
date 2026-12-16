@@ -31,7 +31,7 @@ class AcceptAdvanceTests(ShopCase):
         adv = ClientAdvance.objects.get()
         self.assertEqual((adv.amount, adv.remaining), (D("25000"), D("25000")))
         entry = CashEntry.objects.get()
-        self.assertEqual((entry.kind, entry.article, entry.amount, entry.account), ("IN", "SALE", D("25000"), "CASH"))
+        self.assertEqual((entry.kind, entry.article, entry.amount, entry.account), ("IN", "ADVANCE", D("25000"), "CASH"))
         self.assertIsNone(entry.receipt)
         card = self.card()
         self.assertEqual(D(str(card["advance_balance"])), D("25000"))

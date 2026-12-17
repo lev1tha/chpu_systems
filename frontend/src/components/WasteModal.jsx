@@ -3,135 +3,108 @@ import { useTranslation } from "react-i18next";
 
 import api from "../api/api.js";
 import { apiError } from "../api/errors.js";
+import { formatNumber } from "../utils/format.js";
+import { parseNumber } from "../utils/pasteTable.js";
+import Field from "./Field.jsx";
+import { Segmented } from "./finance/common.jsx";
 import Icon from "./Icon.jsx";
 import Modal from "./Modal.jsx";
 import { useUI } from "./UIProvider.jsx";
-import { formatNumber } from "../utils/format.js";
-import Field from "./Field.jsx";
 
-// Отход (брак) — сеткой, теми же мерками, что и приход (2026-09-04, просьба
-// владельца): лист — размер × количество листов, рулон — метры с рулона,
-// штучное — количество, или сразу площадью. Каждая строка уходит обычным
+// «Списать»: материал, сколько, почему (D-253). Лист считаем листами, рулон —
+// метрами, штучное — штуками; размер куска, площадь и пачка открываются по
+// «изменить», дата и примечание — под «Ещё». Каждая строка уходит обычным
 // списанием, себестоимость выброшенного пишется в журнал склада.
 
 const q2 = (n) => formatNumber(n, { max: 2 });
 const today = () => new Date().toLocaleDateString("sv-SE");
+const REASONS = ["DEFECT", "DAMAGE", "LOSS", "EXPIRY", "OTHER"];
 
-const EMPTY_LINE = {
-  material: "", form: "SHEET",
-  width: "", height: "", sheet_count: "", area: "", length: "", quantity: "", roll: "", note: "",
+const formsOf = (m) => (!m ? ["SHEET"] : !m.is_roll_material ? ["QTY"] : m.sells_by_metre ? ["ROLL", "AREA"] : ["SHEET", "AREA"]);
+const newLine = (m) => {
+  // Размера листа в карточке нет — считать листами не из чего, берём площадь.
+  const form = m && formsOf(m)[0] === "SHEET" && !(Number(m.sheet_width) && Number(m.sheet_height)) ? "AREA" : formsOf(m)[0];
+  return {
+    material: m ? String(m.id) : "", form, amount: "", roll: "", open: false,
+    width: form === "SHEET" && m?.sheet_width ? String(m.sheet_width) : "",
+    height: form === "SHEET" && m?.sheet_height ? String(m.sheet_height) : "",
+  };
 };
 
-// Какими мерками считается отход у материала — те же, что у прихода.
-function formsFor(m) {
-  if (!m) return ["SHEET"];
-  if (!m.is_roll_material) return ["QTY"];
-  if (m.sells_by_metre) return ["ROLL", "AREA"];
-  return ["SHEET", "AREA"];
-}
-
 /** Сколько уйдёт со склада — та же арифметика, что на сервере (`waste.line_quantity`). */
-function lineQuantity(line, m, roll) {
+function lineQuantity(l, m, roll) {
+  const n = (v) => parseNumber(v) || 0;
   if (!m) return 0;
-  const n = (v) => Number(v) || 0;
-  if (!m.is_roll_material) return n(line.quantity);
-  if (line.form === "AREA") return n(line.area);
-  if (line.form === "ROLL") return (Number(roll?.width) || Number(m.roll_width) || 0) * n(line.length);
-  return n(line.width) * n(line.height) * n(line.sheet_count);
+  if (l.form === "ROLL") return (Number(roll?.width) || Number(m.roll_width) || 0) * n(l.amount);
+  if (l.form === "SHEET") return n(l.width) * n(l.height) * n(l.amount);
+  return n(l.amount);
 }
 
-export default function WasteModal({ materials, onClose, onDone }) {
+export default function WasteModal({ material, onClose, onDone }) {
   const { t } = useTranslation();
   const { toast } = useUI();
+  const [materials, setMaterials] = useState(material ? [material] : []);
   const [rolls, setRolls] = useState([]);
+  const [lines, setLines] = useState([newLine(material)]);
+  const [reason, setReason] = useState("DEFECT");
+  const [more, setMore] = useState(false);
   const [date, setDate] = useState(today());
   const [note, setNote] = useState("");
-  const [reason, setReason] = useState("DEFECT");
-  const [lines, setLines] = useState([{ ...EMPTY_LINE }]);
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    api.get("/warehouse/materials/", { params: { ordering: "name", page_size: 500 } })
+      .then((r) => setMaterials(r.data.results)).catch(() => {});
     api.get("/warehouse/rolls/", { params: { page_size: 500 } })
-      .then((r) => setRolls((r.data.results ?? r.data).filter((x) => Number(x.remaining_area) > 0)))
-      .catch(() => setRolls([]));
+      .then((r) => setRolls((r.data.results ?? r.data).filter((x) => Number(x.remaining_area) > 0))).catch(() => {});
   }, []);
 
   const matById = useMemo(() => Object.fromEntries(materials.map((m) => [String(m.id), m])), [materials]);
-  const setLine = (i, patch) => setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
-  const addLine = () => setLines((ls) => [...ls, { ...EMPTY_LINE }]);
-  const dropLine = (i) => setLines((ls) => ls.filter((_, idx) => idx !== i));
+  const have = materials.filter((m) => Number(m.quantity) > 0);
+  const setLine = (i, patch) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
+  const rollOf = (l) => rolls.find((r) => String(r.id) === l.roll) || null;
+  const lotsOf = (m) => (!m ? [] : rolls
+    .filter((r) => r.material === m.id && r.form === (!m.is_roll_material ? "PIECE" : m.sells_by_metre ? "ROLL" : "SHEET"))
+    .sort((a, b) => new Date(a.received_at) - new Date(b.received_at)));
+  const baseUnit = (m) => (m.is_roll_material ? t("unit.SQM") : t(`unit.${m.unit || "PIECE"}`));
+  const unitOf = (l, m) => (!m ? "" : l.form === "ROLL" ? t("unit.METER") : l.form === "SHEET" ? t("supplies.unitSheets") : baseUnit(m));
+  const leftOf = (m) => (m.sells_by_metre && m.metres_remaining != null ? `${q2(m.metres_remaining)} ${t("unit.METER")}`
+    : m.sheets_remaining != null ? `${q2(m.sheets_remaining)} ${t("warehouse.sheetsShort")}` : `${q2(m.quantity)} ${baseUnit(m)}`);
 
-  // Партии материала: у листа — пачки, у рулона — рулоны, у штучного —
-  // поставки. Початый первым, как и режут; пусто — FIFO решает сервер.
-  const lotsFor = (m) => {
-    if (!m) return [];
-    const form = !m.is_roll_material ? "PIECE" : m.sells_by_metre ? "ROLL" : "SHEET";
-    return rolls
-      .filter((r) => r.material === m.id && r.form === form)
-      .sort((a, b) => new Date(a.received_at) - new Date(b.received_at));
-  };
-  const lotLabel = (r, m) => {
-    const name = r.code || `№${r.id}`;
-    const left = m.sells_by_metre && r.metres_remaining != null
-      ? `${q2(r.metres_remaining)} ${t("unit.METER")}`
-      : `${q2(r.remaining_area)} ${m.is_roll_material ? t("unit.SQM") : t(`unit.${m.unit || "PIECE"}`)}`;
-    return `${name} · ${left}`;
-  };
-  const rollOf = (l) => rolls.find((r) => String(r.id) === String(l.roll)) || null;
-
-  function pickMaterial(i, id) {
-    const m = matById[String(id)];
-    const form = formsFor(m)[0];
-    setLine(i, {
-      material: id, form, roll: "",
-      // Размер листа — из карточки, как в накладной: он у материала постоянный.
-      width: form === "SHEET" && m?.sheet_width ? String(m.sheet_width) : "",
-      height: form === "SHEET" && m?.sheet_height ? String(m.sheet_height) : "",
-      sheet_count: "", area: "", length: "", quantity: "",
-    });
-  }
-
-  const started = (l) =>
-    l.material || l.width !== "" || l.height !== "" || l.sheet_count !== "" ||
-    l.area !== "" || l.length !== "" || l.quantity !== "" || l.note !== "";
-  const qtyOf = (l) => lineQuantity(l, matById[String(l.material)], rollOf(l));
-  const unitOf = (m) => (!m ? "" : m.is_roll_material ? t("unit.SQM") : t(`unit.${m.unit}`));
   const problem = (l) => {
-    if (!started(l)) return null;
-    const m = matById[String(l.material)];
+    const m = matById[l.material];
     if (!m) return t("supplies.lineNeedsMaterial");
-    const qty = qtyOf(l);
-    if (!(qty > 0)) return t("waste.lineNeedsQty");
-    // Нехватка видна сразу, в строке, а не после нажатия.
-    if (qty > Number(m.quantity)) return t("waste.notEnough", { left: `${q2(m.quantity)} ${unitOf(m)}` });
+    const qty = lineQuantity(l, m, rollOf(l));
+    if (!(qty > 0)) return t("stock4.howMuchGone");
+    // Запас в 0,01 — округление последнего листа, его сервер снимает в ноль.
+    if (qty > Number(m.quantity) + 0.01) return t("waste.notEnough", { left: leftOf(m) });
     return null;
   };
-  const problems = lines.map((l, i) => ({ i, text: problem(l) })).filter((x) => x.text);
-  const filled = lines.filter((l) => started(l) && !problem(l));
+  const started = (l) => l.material || l.amount !== "";
+  const filled = lines.filter(started);
+  const shown = (l) => (tried || (l.amount !== "" && l.material) ? (started(l) || lines.length === 1 ? problem(l) : null) : null);
 
   async function save() {
-    if (problems.length) return toast(t("waste.linesIncomplete", { rows: problems.map((x) => x.i + 1).join(", ") }), "error");
-    if (!filled.length) return toast(t("waste.needLines"), "error");
+    setTried(true);
+    if (!filled.length || filled.some(problem)) return;
     setBusy(true);
     try {
-      const payload = {
-        happened_on: date || null,
+      await api.post("/warehouse/waste/", {
+        // Сегодня — нынешним временем: дата без часа встала бы раньше утренних записей.
+        happened_on: date && date !== today() ? date : null,
         // Брак — обычный случай, его журнал и так пишет «Отход»; иную причину называем.
         note: [reason === "DEFECT" ? "" : t(`writeoffReason.${reason}`), note].filter(Boolean).join(": "),
         lines: filled.map((l) => {
-          const m = matById[String(l.material)];
-          const base = { material: Number(l.material), note: l.note, roll: l.roll ? Number(l.roll) : null };
-          if (!m.is_roll_material) return { ...base, form: "QTY", quantity: Number(l.quantity) };
-          if (l.form === "AREA") return { ...base, form: "AREA", area: Number(l.area) };
-          if (l.form === "ROLL") return { ...base, form: "ROLL", length: Number(l.length) };
+          const amount = parseNumber(l.amount);
           return {
-            ...base, form: "SHEET",
-            width: Number(l.width), height: Number(l.height), sheet_count: Number(l.sheet_count),
+            material: Number(l.material), form: l.form, roll: l.roll ? Number(l.roll) : null,
+            ...(l.form === "QTY" ? { quantity: amount } : l.form === "AREA" ? { area: amount } : l.form === "ROLL" ? { length: amount }
+              : { width: parseNumber(l.width), height: parseNumber(l.height), sheet_count: amount }),
           };
         }),
-      };
-      await api.post("/warehouse/waste/", payload);
-      toast(t("waste.done"));
+      });
+      toast(t("stock4.writtenOff"));
       onDone?.();
       onClose();
     } catch (e) {
@@ -142,140 +115,87 @@ export default function WasteModal({ materials, onClose, onDone }) {
   }
 
   return (
-    <Modal
-      wide
-      title={t("waste.new")}
-      onClose={onClose}
-      footer={
-        <>
-          <button className="secondary" onClick={onClose}>{t("common.cancel")}</button>
-          <button onClick={save} disabled={busy || !filled.length || problems.length > 0}>
-            {busy ? t("common.loading") : t("waste.submit", { n: filled.length })}
-          </button>
-        </>
-      }
-    >
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("waste.hint")}</p>
-      <div className="row">
-        <Field style={{ margin: 0, width: 170 }} label={t("waste.date")}>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </Field>
-        <Field style={{ margin: 0, width: 150 }} label={t("waste.reason")}>
-          <select value={reason} onChange={(e) => setReason(e.target.value)}>
-            {["DEFECT", "DAMAGE", "LOSS", "EXPIRY", "OTHER"].map((code) => <option key={code} value={code}>{t(`writeoffReason.${code}`)}</option>)}
-          </select>
-        </Field>
-        <Field className="grow" style={{ margin: 0 }} label={t("waste.note")}>
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("waste.notePh")} />
-        </Field>
-      </div>
+    <Modal wide={material ? false : "mid"} title={material ? t("stock4.writeOffOf", { name: material.name }) : t("stock3.writeOff")} onClose={onClose}
+      footer={<button type="button" className="op-save" onClick={save} disabled={busy}>{busy ? t("common.loading") : t("stock3.writeOff")}</button>}>
+      {lines.map((l, i) => {
+        const m = matById[l.material];
+        const lots = lotsOf(m);
+        const err = shown(l);
+        const roll = rollOf(l);
+        const about = [
+          l.form === "SHEET" ? `${q2(parseNumber(l.width))} × ${q2(parseNumber(l.height))} ${t("supplies.unitM")}` : l.form === "AREA" ? t("waste.formArea").toLowerCase() : "",
+          roll ? roll.code || `№${roll.id}` : "",
+        ].filter(Boolean).join(" · ");
+        return (
+          <div className="sup-item" key={i}>
+            <div className={`sup-line no-sum${material ? " one" : ""}`}>
+              {!material && (
+                <select aria-label={`${t("checkout.material")} ${i + 1}`} value={l.material} aria-invalid={err && !m ? true : undefined}
+                  onChange={(e) => setLine(i, { ...newLine(matById[e.target.value]), amount: "" })}>
+                  <option value="">{t("supplies.pickMaterial")}</option>
+                  {have.map((x) => <option key={x.id} value={x.id}>{x.name} — {leftOf(x)}</option>)}
+                </select>
+              )}
+              <label className="stake-unit">
+                <input type="text" inputMode="decimal" placeholder="0" autoFocus={!!material} aria-label={`${t("supplies.howMany")} ${i + 1}`}
+                  aria-invalid={err && m ? true : undefined} value={l.amount} onChange={(e) => setLine(i, { amount: e.target.value })} />
+                <span>{unitOf(l, m)}</span>
+              </label>
+              {lines.length > 1 && (
+                <button type="button" className="ghost" onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))} aria-label={t("common.delete")}><Icon name="x" size={16} /></button>
+              )}
+            </div>
+            {m && !l.open && (
+              <button type="button" className="ghost sup-size" onClick={() => setLine(i, { open: true })}>
+                {[material ? t("stock4.have", { left: leftOf(m) }) : "", about].filter(Boolean).join(" · ")}
+                {(m.is_roll_material || lots.length > 1) && <u>{t("supplies.change")}</u>}
+              </button>
+            )}
+            {m && l.open && (
+              <div className="sup-sizes">
+                {formsOf(m).length > 1 && (
+                  <Field label={t("waste.form")}>
+                    <select value={l.form} onChange={(e) => setLine(i, { form: e.target.value, amount: "" })}>
+                      {formsOf(m).map((f) => <option key={f} value={f}>{t(`waste.form${f[0]}${f.slice(1).toLowerCase()}`)}</option>)}
+                    </select>
+                  </Field>
+                )}
+                {l.form === "SHEET" && (
+                  <>
+                    <Field label={t("supply.width")}><input type="text" inputMode="decimal" value={l.width} onChange={(e) => setLine(i, { width: e.target.value })} /></Field>
+                    <Field label={t("supply.height")}><input type="text" inputMode="decimal" value={l.height} onChange={(e) => setLine(i, { height: e.target.value })} /></Field>
+                  </>
+                )}
+                {lots.length > 1 && (
+                  <Field label={t("stock4.fromWhich")}>
+                    <select value={l.roll} onChange={(e) => setLine(i, { roll: e.target.value })}>
+                      <option value="">{t("stock4.oldestFirst")}</option>
+                      {lots.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.code || `№${r.id}`} · {m.sells_by_metre && r.metres_remaining != null ? `${q2(r.metres_remaining)} ${t("unit.METER")}` : `${q2(r.remaining_area)} ${baseUnit(m)}`}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+              </div>
+            )}
+            {err && <p className="field-error" role="alert">{err}</p>}
+          </div>
+        );
+      })}
+      {!material && <button type="button" className="ghost fin-more" onClick={() => setLines((ls) => [...ls, newLine()])}>+ {t("supplies.addLine")}</button>}
 
-      <div className="grid-wrap" style={{ marginTop: 14 }}>
-        <table className="table grid-table">
-          <thead>
-            <tr>
-              <th style={{ minWidth: 200 }}>{t("checkout.material")}</th>
-              <th style={{ width: 150 }}>{t("waste.form")}</th>
-              <th style={{ width: 240 }}>{t("supplies.size")}</th>
-              <th style={{ width: 110 }}>{t("waste.amount")}</th>
-              <th style={{ width: 170 }}>{t("waste.lot")}</th>
-              <th style={{ width: 160 }}>{t("waste.lineNote")}</th>
-              <th style={{ width: 40 }} />
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l, i) => {
-              const m = matById[String(l.material)];
-              const forms = formsFor(m);
-              const lots = lotsFor(m);
-              const qty = qtyOf(l);
-              const err = problem(l);
-              return (
-                <tr key={i}>
-                  <td>
-                    <select value={l.material} onChange={(e) => pickMaterial(i, e.target.value)}>
-                      <option value="">—</option>
-                      {materials.map((x) => (
-                        <option key={x.id} value={x.id}>{x.name}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    <select value={l.form} disabled={forms.length < 2} onChange={(e) => setLine(i, { form: e.target.value })}>
-                      {forms.map((f) => (
-                        <option key={f} value={f}>{t(`waste.form${f[0]}${f.slice(1).toLowerCase()}`)}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    {!m || !m.is_roll_material ? (
-                      <input
-                        type="number" step="any" value={l.quantity}
-                        placeholder={t("supplies.qtyPh")}
-                        onChange={(e) => setLine(i, { quantity: e.target.value })}
-                      />
-                    ) : l.form === "AREA" ? (
-                      <input
-                        type="number" step="any" value={l.area}
-                        placeholder={t("waste.area")}
-                        onChange={(e) => setLine(i, { area: e.target.value })}
-                      />
-                    ) : l.form === "ROLL" ? (
-                      <input
-                        type="number" step="any" value={l.length}
-                        placeholder={t("waste.metres")}
-                        onChange={(e) => setLine(i, { length: e.target.value })}
-                      />
-                    ) : (
-                      <div className="size-cell three">
-                        <input type="number" step="any" value={l.width} placeholder={t("supply.width")} onChange={(e) => setLine(i, { width: e.target.value })} />
-                        <input type="number" step="any" value={l.height} placeholder={t("supply.height")} onChange={(e) => setLine(i, { height: e.target.value })} />
-                        <input type="number" step="any" value={l.sheet_count} placeholder={t("supply.sheets")} onChange={(e) => setLine(i, { sheet_count: e.target.value })} />
-                      </div>
-                    )}
-                    {err && l.material && (
-                      <div style={{ color: "var(--danger-ink)", fontSize: 11, marginTop: 2 }}>{err}</div>
-                    )}
-                  </td>
-                  <td className="muted" style={{ whiteSpace: "nowrap" }}>
-                    {qty > 0 ? `${q2(qty)} ${unitOf(m)}` : "—"}
-                  </td>
-                  <td>
-                    {lots.length > 0 ? (
-                      <select value={l.roll} onChange={(e) => setLine(i, { roll: e.target.value })}>
-                        <option value="">{t("waste.lotFifo")}</option>
-                        {lots.map((r) => (
-                          <option key={r.id} value={r.id}>{lotLabel(r, m)}</option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
-                  </td>
-                  <td>
-                    <input value={l.note} onChange={(e) => setLine(i, { note: e.target.value })} />
-                  </td>
-                  <td>
-                    {lines.length > 1 && (
-                      <button className="ghost" onClick={() => dropLine(i)} aria-label={t("common.delete")}>
-                        <Icon name="x" size={16} />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="field" style={{ marginTop: 14 }}>
+        <label>{t("waste.reason")}</label>
+        <Segmented label={t("waste.reason")} value={reason} onChange={setReason} options={REASONS.map((key) => ({ key, label: t(`writeoffReason.${key}`) }))} />
       </div>
-      <button className="ghost" style={{ marginTop: 8, color: "var(--accent-ink)", fontWeight: 600 }} onClick={addLine}>
-        + {t("supplies.addLine")}
-      </button>
-      {problems.length > 0 && (
-        <p style={{ color: "var(--danger-ink)", fontSize: 13, margin: "8px 0 0" }}>
-          {t("waste.linesIncomplete", { rows: problems.map((x) => x.i + 1).join(", ") })}
-        </p>
-      )}
+      {more ? (
+        <div className="op-grid">
+          <Field label={t("waste.date")}><input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label={t("supplies.note")}><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("waste.notePh")} /></Field>
+        </div>
+      ) : <button type="button" className="pill quiet" onClick={() => setMore(true)}>{t("stock4.todayNote")}</button>}
     </Modal>
   );
 }

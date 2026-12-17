@@ -262,6 +262,13 @@ Telegram-бот клиентов: `python manage.py run_customer_bot` (нуже�
 Складской лист («Остатки по месяцам») продажи по-прежнему считает по строкам
 чеков, а не по журналу, — журнал ему не источник, двойного счёта нет.
 
+> **С 16.12.2026 склад устроен иначе — `docs/DECISIONS.md`, D-249…D-254:** экран
+> один для админа и складовщика (`Stock.jsx`), действия — в карточке материала
+> (`MaterialCard.jsx`): `supply/ReceiveFlow.jsx`, `WasteModal.jsx`,
+> `CountModal.jsx`, `ReturnPicker.jsx`. `Supply.jsx`, `Warehouse.jsx`,
+> `ReceiveStockModal`, `AdjustStockModal`, `RollStocktakeModal` удалены. Ниже —
+> прежнее устройство; серверная часть действует.
+
 UI: единый раздел **«Склад»** (`pages/admin/Stock.jsx`) с тремя вкладками:
 «Материалы» (каталог, `Catalog.jsx`), «Движение» (`Supply.jsx` — журнал,
 инвентаризация, списание) и **«Остатки по месяцам»**

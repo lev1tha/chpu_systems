@@ -54,6 +54,118 @@ def line_quantity(material, form, *, width=None, height=None, length=None,
     )
 
 
+def fill_dims(data: dict) -> None:
+    """Размеров нет — берём из карточки: у листа размер листа, у рулона его
+    ширину (форма так и подставляет; здесь то же для вызова API напрямую)."""
+    material, form = data["material"], data.get("form")
+    if not material.is_roll_material:
+        return
+    if form == SupplyLine.Form.SHEET:
+        if not data.get("width") and material.sheet_width:
+            data["width"] = material.sheet_width
+        if not data.get("height") and material.sheet_height:
+            data["height"] = material.sheet_height
+    elif form == SupplyLine.Form.ROLL and not data.get("width") and material.roll_width:
+        data["width"] = material.roll_width
+
+
+def guess_cost(data: dict) -> Decimal:
+    """Сумма строки по прошлому закупу — пока настоящую цену не вписали (D-250)."""
+    material = data["material"]
+    data["form"] = data.get("form") or (
+        SupplyLine.Form.SHEET if material.is_roll_material else SupplyLine.Form.QTY)
+    fill_dims(data)
+    qty = line_quantity(
+        material, data["form"], width=data.get("width"), height=data.get("height"), length=data.get("length"),
+        sheet_count=data.get("sheet_count"), quantity=data.get("quantity"),
+    )
+    return (qty * (material.purchase_price or Decimal("0"))).quantize(Decimal("0.01"))
+
+
+@transaction.atomic
+def _reprice_usage(old: Roll, new: Roll, sold_delta: Decimal) -> None:
+    """Довести новую цену партии до всего, что из неё ушло, тыйын в тыйын.
+
+    Проданное пересчитал `lot_correction` (`sold_delta`). Брак и недостачу он не
+    трогает — в «Исправить приход» это опечатка задним числом, а здесь настоящей
+    цены ещё не было. Итог обязан сойтись: подорожало ушедшее + подорожала
+    полка = подорожала партия, иначе Баланс покажет расхождение склада."""
+    from finance.periods import ensure_open
+    from sales.models import TransactionItemLot
+
+    from .models import InventoryLogLot
+
+    def cents(roll, area):
+        return roll.cost_of(abs(area)).quantize(Decimal("0.01"))
+
+    T = InventoryLog.Type
+    done, last = sold_delta, None
+    for move in InventoryLogLot.objects.filter(
+        roll=new, log__type__in=(T.WRITE_OFF, T.ADJUSTMENT), log__cost__isnull=False,
+    ).select_related("log").order_by("id"):
+        delta = cents(new, move.area) - cents(old, move.area)
+        if not delta:
+            continue
+        ensure_open(timezone.localtime(move.log.happened_at).date(), "Пересчитать списание этой датой")
+        # В журнале стоимость без знака: у излишка (+) она уменьшает потери.
+        log = InventoryLog.objects.select_for_update().get(pk=move.log_id)
+        log.cost += delta
+        log.save(update_fields=["cost"])
+        done += delta if move.area < 0 else -delta
+        last = log if move.area < 0 else last
+    gone = lambda roll: roll.full_cost - roll.shelf_value(new.remaining_area)  # noqa: E731
+    rest = gone(new) - gone(old) - done
+    if not rest or abs(rest) > Decimal("1"):
+        return
+    use = TransactionItemLot.objects.filter(roll=new, item__is_returned=False).select_related("item").order_by("-id").first()
+    if use is not None:
+        use.item.cost_total += rest
+        use.item.save(update_fields=["cost_total"])
+        if use.cost is not None:
+            use.cost += rest
+            use.save(update_fields=["cost"])
+    elif last is not None:
+        last.cost += rest
+        last.save(update_fields=["cost"])
+
+
+@transaction.atomic
+def set_prices(supply: Supply, items: list, *, user=None) -> None:
+    """Вписать суммы строк, принятых без цены (D-250).
+
+    Себестоимость уже проданного, цена партии, закуп и долг пересчитываются тем
+    же «Исправить приход» (`lot_correction`): второго способа менять цену партии
+    нет. Закрытый месяц он не тронет — откажет с объяснением."""
+    from .lot_correction import apply
+
+    waiting = {ln.pk: ln for ln in supply.lines.filter(price_known=False)}
+    if not waiting:
+        raise SupplyError("Цены этого прихода уже вписаны.")
+    costs = {}
+    for item in items:
+        try:
+            pk, cost = int(item["line"]), Decimal(str(item["cost"]))
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            raise SupplyError("Впишите сумму каждой строки.")
+        if pk not in waiting:
+            raise SupplyError("Цена этой строки уже вписана — исправьте её кнопкой «Исправить».")
+        if not cost.is_finite() or cost < 0:
+            raise SupplyError("Сумма строки не может быть отрицательной.")
+        costs[pk] = cost.quantize(Decimal("0.01"))
+    missing = [ln.material.name for pk, ln in waiting.items() if pk not in costs]
+    if missing:
+        raise SupplyError("Впишите сумму каждой строки: " + ", ".join(missing) + ".")
+    for pk, cost in costs.items():
+        line = waiting[pk]
+        if cost == line.cost:
+            continue
+        before = Roll.objects.get(pk=line.roll_id) if line.roll_id else None
+        plan = apply(line=line, data={"purchase_cost": cost}, user=user)
+        if before is not None:
+            _reprice_usage(before, Roll.objects.get(pk=line.roll_id), Decimal(str(plan["cogs_delta"])))
+    supply.lines.filter(pk__in=costs).update(price_known=True)
+
+
 @transaction.atomic
 def post_supply(supply: Supply, lines_data: list[dict], *, user=None) -> Supply:
     """Провести накладную: создать строки и поднять по ним склад."""
@@ -82,18 +194,8 @@ def post_supply(supply: Supply, lines_data: list[dict], *, user=None) -> Supply:
             SupplyLine.Form.SHEET if material.is_roll_material else SupplyLine.Form.QTY
         )
         cost = Decimal(str(data.get("cost") or 0))
-        # Лист без размеров — берём размер листа с материала (форма его так и
-        # подставляет; здесь то же для тех, кто зовёт API напрямую).
-        if form == SupplyLine.Form.SHEET and material.is_roll_material:
-            if not data.get("width") and material.sheet_width:
-                data["width"] = material.sheet_width
-            if not data.get("height") and material.sheet_height:
-                data["height"] = material.sheet_height
-        # Рулон без ширины — ширина из карточки (она для того и заведена):
-        # партия замораживает её у себя, как и при быстром приходе.
-        if form == SupplyLine.Form.ROLL and material.is_roll_material:
-            if not data.get("width") and material.roll_width:
-                data["width"] = material.roll_width
+        data["form"] = form
+        fill_dims(data)
         qty = line_quantity(
             material, form,
             width=data.get("width"), height=data.get("height"),
@@ -111,6 +213,7 @@ def post_supply(supply: Supply, lines_data: list[dict], *, user=None) -> Supply:
             width=data.get("width"), height=data.get("height"),
             length=data.get("length"), sheet_count=data.get("sheet_count"),
             quantity=qty, cost=cost, cost_fc=data.get("cost_fc"),
+            price_known=data.get("price_known", True),
             code=data.get("code", "") or "",
         )
 

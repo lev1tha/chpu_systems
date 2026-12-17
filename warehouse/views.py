@@ -3,7 +3,7 @@ from decimal import Decimal
 from datetime import date, datetime
 
 from django.db import transaction
-from django.db.models import Count, F, ProtectedError
+from django.db.models import Count, F, ProtectedError, Q
 from django.http import HttpResponse
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
@@ -38,11 +38,11 @@ from .models import (
     SupplierOpeningDebt,
     SupplierPayment,
     Supply,
+    SupplyLine,
 )
 from .rolls import (
     InsufficientStock,
     SupplierPaymentError,
-    has_lots,
     pay_lot_supplier,
     receive_lot,
     stocktake_roll,
@@ -68,6 +68,7 @@ from .serializers import (
     MaterialTypeSerializer,
     ProductionSiteSerializer,
     AdjustmentSerializer,
+    StockCountSerializer,
     InventoryLogSerializer,
     MaterialImageSerializer,
     MaterialPriceUpdateSerializer,
@@ -104,6 +105,11 @@ def _lock(day, what):
     """Замок периода по ДАТЕ ОПЕРАЦИИ (F4/PNL-01). Даты нет — операция идёт
     сегодняшним днём, и сегодня тоже может быть закрыто."""
     ensure_open(day or timezone.localdate(), what)
+
+
+def _approved(request) -> bool:
+    """Запрос выполняется после согласия инвестора, а не сразу (D-240)."""
+    return bool(getattr(request._request, "approved_replay", False))
 
 
 def _closed_movements(material) -> bool:
@@ -673,125 +679,63 @@ class MaterialViewSet(viewsets.ModelViewSet):
             MaterialSerializer(roll.material, context={"request": request}).data
         )
 
-    @action(detail=False, methods=["post"], permission_classes=[IsAdmin])
+    @action(detail=False, methods=["post"], permission_classes=[IsAuthenticated, IsNotAccountant])
     def adjust(self, request):
-        """POST /materials/adjust/ — inventory reconciliation."""
+        """POST /materials/adjust/ — пересчёт одного материала. Может и складовщик (D-252)."""
+        from .counting import CountError, StaleCount, count_material
+
         serializer = AdjustmentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         _lock(data.get("happened_on"), "Провести инвентаризацию этой датой")
         material = data["material"]
-        if material.sells_by_metre:
-            # Рулон меряют рулеткой ПО РУЛОНАМ и в метрах — это акт промера
-            # (`/rolls/<id>/stocktake/`). Общее число в кв.м для него не отвечает
-            # ни на один вопрос, а расхождение эта ручка гнала бы через FIFO —
-            # то есть списала бы полтора метра со СТАРЕЙШЕГО рулона, хотя
-            # промеряли рулон №23. Единственный законный остаток для этой ручки —
-            # «хвост сверх партий», и его сводит отдельное действие ниже.
-            from .rolls import lots_area
-
-            in_lots = lots_area(material)
-            text = (
-                f"«{material.name}» — рулонный материал: остаток сверяют промером "
-                f"каждого рулона (кнопка «Промер» в Складе), а не общим числом в кв.м."
-            )
-            if material.quantity != in_lots:
-                text += (
-                    f" Остаток по материалу ({material.quantity} кв.м) расходится с "
-                    f"суммой рулонов ({in_lots} кв.м) — сведите его кнопкой "
-                    f"«Свести с рулонами»."
+        try:
+            with transaction.atomic():
+                delta = count_material(
+                    material, data["counted_quantity"], expected=data.get("expected"),
+                    reason=data.get("reason") or "", day=data.get("happened_on"), user=request.user,
+                    approved=_approved(request),
                 )
-            return Response({"detail": text}, status=status.HTTP_400_BAD_REQUEST)
-        delta = Decimal(data["counted_quantity"]) - material.quantity
-        reason = data.get("reason") or "Инвентаризация"
-        # Дата пересчёта (G3-N3): недостача и излишек ложатся в месяц, когда
-        # считали, а не когда внесли. Замок периода проверен выше.
-        from .waste import _moment
-
-        day = data.get("happened_on")
-        moment = _moment(day)
-        if day:
-            reason = f"{reason} (пересчёт на {day:%d.%m.%Y})"
-        if material.is_roll_material:
-            # У рулонного материала остаток хранится ДВАЖДЫ: числом в материале и
-            # площадями партий, из которых FIFO берёт себестоимость. Двигать
-            # только число нельзя — они разъедутся, и дальше врать начнёт
-            # себестоимость проданного: партии «знают» больше материала, чем есть.
-            # Списание брака это уже делает правильно, инвентаризация — нет.
-            from .rolls import consume_area, restore_area
-
-            if delta < 0:
-                consume_area(
-                    material, -delta, user=request.user,
-                    reason=reason, log_type=InventoryLog.Type.ADJUSTMENT,
-                    happened_at=moment,
-                )
-            elif delta > 0:
-                # Излишек — со стоимостью по партии, куда лёг (F5/PNL-04), и в
-                # партию посвежее: недостача уходила FIFO со старейшей
-                # непустой, «ошибся — поправил» возвращает туда же.
-                restore_area(
-                    material, delta, user=request.user,
-                    reason=reason, log_type=InventoryLog.Type.ADJUSTMENT,
-                    happened_at=moment, newest_first=True,
-                )
-            material.refresh_from_db()
-        elif delta < 0 and has_lots(material):
-            # Недостача у штучного с партиями — из партий, по их ценам. Одним
-            # числом остатка партия продолжала бы числить пропавшие штуки, и
-            # следующая продажа брала бы себестоимость из партии, которой нет.
-            take_out(
-                material, -delta, user=request.user,
-                reason=reason, log_type=InventoryLog.Type.ADJUSTMENT,
-                happened_at=moment,
-            )
-            material.refresh_from_db()
-        elif delta > 0 and material.rolls.exists():
-            # Излишек у штучного с партиями — обратно в партию, как у площадного.
-            # Проверять «непустую» партию тут нельзя: недостача до нуля её и
-            # опустошила, и «−15, +15» оставлял 15 шт на складе при пустой
-            # партии (прод 03.11).
-            from .rolls import restore_area
-
-            restore_area(
-                material, delta, user=request.user,
-                reason=reason, log_type=InventoryLog.Type.ADJUSTMENT,
-                happened_at=moment, newest_first=True,
-            )
-            material.refresh_from_db()
-        else:
-            material = apply_stock_change(
-                material,
-                delta,
-                # Инвентаризация не «списывает», а ПРИРАВНИВАЕТ остаток к
-                # пересчитанному: 0 ≤ counted проверил сериализатор, и защита
-                # от ухода в минус здесь только мешала бы.
-                allow_negative=True,
-                log_type=InventoryLog.Type.ADJUSTMENT,
-                reason=reason,
-                user=request.user,
-                happened_at=moment,
-                # Недостача — это ДЕНЬГИ, и цифру нужно сохранить здесь: у
-                # правки остатка нет ни строки чека, ни партии, и восстановить
-                # её потом не по чему. У площадных материалов её считает
-                # `consume_area` по партиям; у штучных цена одна — закупочная
-                # из карточки (так же оценивает остаток `stock_value`).
-                # До 19.09 её не писали вовсе: 4 000 диодов ушли правкой на
-                # 14 000 сом, и в отчётах эти деньги просто исчезли.
-                #
-                # Излишек — тоже деньги, по той же цене (F5/PNL-04): ОПиУ гасит
-                # им недостачу, иначе «ошибся — поправил» оставлял убыток.
-                cost=(
-                    (abs(delta) * (material.purchase_price or Decimal("0"))).quantize(Decimal("0.01"))
-                    if delta
-                    else None
-                ),
-            )
+        except (CountError, InsufficientStock) as e:
+            code = status.HTTP_409_CONFLICT if isinstance(e, StaleCount) else status.HTTP_400_BAD_REQUEST
+            return Response({"detail": str(e)}, status=code)
+        material.refresh_from_db()
         AuditLog.record(
             request.user,
             f"Инвентаризация «{material.name}»: расхождение {delta}",
         )
         return Response(MaterialSerializer(material, context={"request": request}).data)
+
+    @action(detail=False, methods=["post"], url_path="count", permission_classes=[IsAuthenticated, IsNotAccountant])
+    def count(self, request):
+        """POST /materials/count/ {rows: [{material, counted_sheets|counted_quantity, expected?} |
+        {roll, counted_metres, expected?}], reason?, reason_code?, happened_on?} — пересчёт
+        списком: одна запись на весь обход склада, всё или ничего (D-252)."""
+        from .counting import CountError, StaleCount, count_all
+
+        serializer = StockCountSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        _lock(data.get("happened_on"), "Записать пересчёт этой датой")
+        if any(row.get("roll") for row in data["rows"]):
+            _lock(None, "Промерить рулон сегодняшним днём")
+        try:
+            changed = count_all(
+                data["rows"], reason=data.get("reason") or "", reason_code=data.get("reason_code") or "",
+                day=data.get("happened_on"), user=request.user, approved=_approved(request),
+            )
+        except (CountError, InsufficientStock) as e:
+            code = status.HTTP_409_CONFLICT if isinstance(e, StaleCount) else status.HTTP_400_BAD_REQUEST
+            return Response({"detail": str(e)}, status=code)
+        total = len(data["rows"])
+        AuditLog.record(
+            request.user,
+            f"Пересчёт склада: проверено {total}, разошлось {len(changed)}"
+            + (f" — {'; '.join(changed)}" if changed else "")
+            + (f" ({data['reason']})" if data.get("reason") else ""),
+            kind="stock",
+        )
+        return Response({"checked": total, "changed": changed})
 
     @action(detail=False, methods=["post"], url_path="reconcile-lots", permission_classes=[IsAdmin])
     def reconcile_lots(self, request):
@@ -936,7 +880,7 @@ class InventoryLogViewSet(viewsets.ReadOnlyModelViewSet):
     """
 
     queryset = InventoryLog.objects.select_related(
-        "material", "created_by", "receipt"
+        "material", "created_by", "receipt__client", "supply__supplier"
     ).all()
     serializer_class = InventoryLogSerializer
     permission_classes = [IsAuthenticated]
@@ -1586,6 +1530,14 @@ class SupplyViewSet(viewsets.ModelViewSet):
             and self.request.query_params.get("cargo") != "1"
         ):
             qs = qs.filter(cargo_for__isnull=True)
+        # Приходы с этим материалом — «Вернуть поставщику» из его карточки (D-254).
+        material = self.request.query_params.get("material") or ""
+        if material.isdigit():
+            qs = qs.filter(pk__in=SupplyLine.objects.filter(material_id=material).values("supply_id"))
+        # Приход принял складовщик: ждёт цену или ответ «чьи деньги» (D-250).
+        if self.request.query_params.get("todo") == "1":
+            qs = qs.filter(is_opening=False).filter(
+                Q(funds_known=False) | Q(pk__in=SupplyLine.objects.filter(price_known=False).values("supply_id")))
         d_from = self.request.query_params.get("date_from")
         d_to = self.request.query_params.get("date_to")
         if d_from:
@@ -1672,7 +1624,9 @@ class SupplyViewSet(viewsets.ModelViewSet):
         try:
             with transaction.atomic():
                 supply = Supply.objects.create(
-                    **serializer.validated_data, created_by=request.user
+                    **serializer.validated_data, created_by=request.user,
+                    # Денег складовщик не видит — чьи они, скажет администратор (D-237).
+                    funds_known=bool(serializer.validated_data.get("is_opening") or request.user.is_admin_role),
                 )
                 post_supply(supply, lines, user=request.user)
                 if cargo:
@@ -1869,6 +1823,35 @@ class SupplyViewSet(viewsets.ModelViewSet):
                 for r in found["participants"]
             ],
         })
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdmin])
+    def prices(self, request, pk=None):
+        """POST /supplies/<id>/prices/ {lines: [{line, cost}], stakes?, own_money?} — вписать
+        цены прихода, принятого складовщиком без сумм, и сразу — чьи деньги (D-250).
+        Себестоимость проданного, склад и долг поставщику пересчитаются."""
+        from .lot_correction import CorrectionError
+        from .supplies import set_prices
+
+        supply = self.get_object()
+        before = supply.total_cost
+        stakes = request.data.get("stakes") or []
+        try:
+            with transaction.atomic():
+                set_prices(supply, request.data.get("lines") or [], user=request.user)
+                if stakes or _truthy(request.data.get("own_money")):
+                    set_stakes(supply, stakes, user=request.user)
+        except (SupplyError, CorrectionError) as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except (ValueError, TypeError):
+            return Response({"detail": "Некорректные доли."}, status=status.HTTP_400_BAD_REQUEST)
+        fresh = self.get_queryset().get(pk=supply.pk)
+        AuditLog.record(
+            request.user,
+            f"Вписаны цены прихода {fresh.number or f'#{fresh.pk}'}: {before} → {fresh.total_cost} сом, "
+            f"долг {fresh.debt} сом",
+            kind="stock",
+        )
+        return Response(self.get_serializer(fresh).data)
 
     @action(detail=True, methods=["post"], url_path="return", permission_classes=[IsAdmin])
     def return_goods(self, request, pk=None):

@@ -160,7 +160,8 @@ class PurchaseInvoiceViewSet(viewsets.ModelViewSet):
         try:
             supply = receive_invoice(
                 invoice, day=day, user=request.user,
-                own_money=request.user.is_admin_role and bool(request.data.get("own_money")))
+                own_money=request.user.is_admin_role and bool(request.data.get("own_money")),
+                counts=request.data.get("counts"))
         except SupplyError as exc:
             return Response({"detail": str(exc)}, status=BAD)
         supply = Supply.objects.get(pk=supply.pk)

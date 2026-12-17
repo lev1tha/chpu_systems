@@ -20,17 +20,15 @@ const Pricing = lazy(() => import("./pages/admin/Pricing.jsx"));
 const Cash = lazy(() => import("./pages/admin/Cash.jsx"));
 const Clients = lazy(() => import("./pages/admin/Clients.jsx"));
 const Receipts = lazy(() => import("./pages/admin/Receipts.jsx"));
-const Supplies = lazy(() => import("./pages/admin/Supplies.jsx"));
 const Finance = lazy(() => import("./pages/admin/Finance.jsx"));
 const Payroll = lazy(() => import("./pages/admin/Payroll.jsx"));
 const Staff = lazy(() => import("./pages/admin/Staff.jsx"));
 const OpeningBalances = lazy(() => import("./pages/admin/OpeningBalances.jsx"));
 const CustomerOrders = lazy(() => import("./pages/customer/CustomerOrders.jsx"));
-const Warehouse = lazy(() => import("./pages/store/Warehouse.jsx"));
 const Checkout = lazy(() => import("./pages/store/Checkout.jsx"));
 const StoreReceipts = lazy(() => import("./pages/store/StoreReceipts.jsx"));
-// Полка остатков (D-200): у админа — вкладка «Склада», у склада и бухгалтера —
-// свой пункт меню (бухгалтер только смотрит).
+// Полка остатков (D-200) — внутри «Склада»; у бухгалтера (только смотрит) — свой
+// пункт меню.
 const Shelf = lazy(() => import("./components/Shelf.jsx"));
 
 const Approvals = lazy(() => import("./pages/Approvals.jsx"));
@@ -69,10 +67,6 @@ const STORE_NAV = [
       { to: "/app/receipts", label: "nav.receipts", icon: "receipt" },
       { to: "/app/clients", label: "nav.clients", icon: "users" },
       { to: "/app", label: "nav.warehouse", end: true, icon: "package" },
-      // Приход накладной — работа складовщика: он принимает товар и выдаёт
-      // приходную накладную. Тот же экран, что у админа во вкладке «Приходы».
-      { to: "/app/supplies", label: "nav.supply", icon: "inbox" },
-      { to: "/app/shelf", label: "nav.shelf", icon: "archive" },
       { to: "/app/approvals", label: "nav.approvals", icon: "clipboard", approvals: true },
     ],
   },
@@ -195,12 +189,12 @@ export default function App() {
           </ProtectedRoute>
         }
       >
-        <Route path="/app" element={<Warehouse />} />
+        <Route path="/app" element={<Stock />} />
         <Route path="/app/checkout" element={<Checkout />} />
         <Route path="/app/clients" element={<Clients />} />
         <Route path="/app/receipts" element={<StoreReceipts />} />
-        <Route path="/app/supplies" element={<Supplies />} />
-        <Route path="/app/shelf" element={<Shelf />} />
+        <Route path="/app/supplies" element={<Navigate to="/app?tab=supplies" replace />} />
+        <Route path="/app/shelf" element={<Navigate to="/app?tab=shelf" replace />} />
         <Route path="/app/approvals" element={<Approvals />} />
       </Route>
 

@@ -100,6 +100,8 @@ def catalog_csv(materials, *, money: bool):
 
 def journal_csv(logs, *, money: bool):
     """Журнал движений склада."""
+    from .serializers import without_prices
+
     yield ["Дата", "Операция", "Материал", "Изменение", "Ед.", "Метры", "Себестоимость",
            "Заказ", "Причина", "Кто"]
     for log in logs:
@@ -114,7 +116,7 @@ def journal_csv(logs, *, money: bool):
             "кв.м" if m.is_roll_material else m.get_unit_display(),
             num(log.metres_changed, QTY), num(log.cost) if money else "",
             str(log.receipt.order_number or "") if log.receipt_id else "",
-            log.reason or "", log.created_by.username if log.created_by_id else "",
+            (log.reason or "") if money else without_prices(log.reason), log.created_by.username if log.created_by_id else "",
         ]
 
 

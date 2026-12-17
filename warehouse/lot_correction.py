@@ -771,6 +771,10 @@ def apply(*, roll=None, line=None, data, user=None) -> dict:
         if line.cost_fc is not None and line.supply.rate:
             line.cost_fc = (line.cost / line.supply.rate).quantize(CENT)
             fields.append("cost_fc")
+        # Сумму назвал администратор — прикидкой она больше не считается (D-250).
+        if _given(data, "purchase_cost") is not None and not line.price_known:
+            line.price_known = True
+            fields.append("price_known")
         line.save(update_fields=fields)
         _reprice_returns(line, after)
 

@@ -1267,6 +1267,11 @@ class Supply(models.Model):
         return sum((line.cost for line in self.lines.all()), self.cargo_amount or Decimal("0"))
 
     @property
+    def price_known(self) -> bool:
+        """Вписаны ли цены всех строк (D-250)."""
+        return all(line.price_known for line in self.lines.all())
+
+    @property
     def total_foreign(self):
         """Сумма строк в валюте накладной; для сомовой накладной — None."""
         if not self.is_foreign:
@@ -1414,6 +1419,9 @@ class SupplyLine(models.Model):
     cost_fc = models.DecimalField(
         _("сумма строки в валюте"), max_digits=14, decimal_places=2, null=True, blank=True,
     )
+    # Товар принял складовщик, цен он не видит (D-250): `cost` — прикидка по
+    # прошлому закупу, настоящую сумму вписывает администратор.
+    price_known = models.BooleanField(_("цена вписана"), default=True)
     code = models.CharField(_("маркировка партии"), max_length=120, blank=True)
     # Созданная партия — у площадных и штучных материалов (штучные — с STK-01).
     roll = models.OneToOneField(

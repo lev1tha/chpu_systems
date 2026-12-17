@@ -1,7 +1,7 @@
 """Edge-case tests for permissions & role isolation ("Права и изоляция ролей").
 
 Covers, with self-contained setUp (no fixtures):
-  - IsAdmin gate on warehouse supply/adjust/receive-roll/write-off (storekeeper -> 403)
+  - IsAdmin gate on warehouse supply/receive-roll/write-off (storekeeper -> 403)
   - cross-scope JWT: customer token on staff endpoints -> 401; staff token on
     /api/customer/* -> 401; deleted-client customer token -> 401
   - весь персонал видит все чеки (список и чужой чек по ссылке)
@@ -82,13 +82,17 @@ class EdgeRolesTests(APITestCase):
         )
         self.assertEqual(r.status_code, 403, r.data)
 
-    def test_storekeeper_adjust_forbidden(self):
+    def test_storekeeper_counts_the_stock(self):
+        """Пересчёт — работа складовщика (D-252); бухгалтеру склад закрыт."""
+        body = {"material": self.material.id, "counted_quantity": "40"}
+        self.client.force_authenticate(User.objects.create_user(
+            username="edge_acc", password="x", role=User.Role.ACCOUNTANT))
+        self.assertEqual(self.client.post("/api/warehouse/materials/adjust/", body, format="json").status_code, 403)
         self.client.force_authenticate(self.keeper)
-        r = self.client.post(
-            "/api/warehouse/materials/adjust/",
-            {"material": self.material.id, "counted_quantity": "40"}, format="json",
-        )
-        self.assertEqual(r.status_code, 403, r.data)
+        r = self.client.post("/api/warehouse/materials/adjust/", body, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.quantity, Decimal("40"))
 
     def test_storekeeper_receive_roll_forbidden(self):
         self.client.force_authenticate(self.keeper)

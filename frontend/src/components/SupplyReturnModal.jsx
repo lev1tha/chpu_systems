@@ -17,7 +17,8 @@ const som = (n) => formatMoney(n);
 // открытом месяце): закуп этого дня и долг по накладной меньше на стоимость
 // возвращённого. Деньги — либо вернулись на счёт, либо остались кредитом у
 // поставщика (виден в сальдо).
-export default function SupplyReturnModal({ supply, onClose, onDone }) {
+// `materialId` — открыли из карточки материала: остальные строки прихода не нужны.
+export default function SupplyReturnModal({ supply, materialId, onClose, onDone }) {
   const { t } = useTranslation();
   const { toast } = useUI();
   const [qty, setQty] = useState({});
@@ -27,7 +28,7 @@ export default function SupplyReturnModal({ supply, onClose, onDone }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const rows = supply.lines.map((l) => {
+  const rows = supply.lines.filter((l) => !materialId || l.material === materialId).map((l) => {
     const q = Number(qty[l.id]) || 0;
     const total = Number(l.return_total) || 0;
     const value = total > 0 ? Math.round(((Number(l.cost) * q) / total) * 100) / 100 : 0;

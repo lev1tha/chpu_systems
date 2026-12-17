@@ -133,6 +133,7 @@ def execute(item: ApprovalRequest) -> tuple[bool, str]:
     )
     request._force_auth_user = item.author
     request.user = item.author
+    request.approved_replay = True          # с момента запроса склад мог измениться
     match = resolve(request.path_info)
     with transaction.atomic():
         response = match.func(request, *match.args, **match.kwargs)

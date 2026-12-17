@@ -166,6 +166,9 @@ def return_to_supplier(supply: Supply, items, *, returned_on=None, mode="CREDIT"
             )
         except SupplyLine.DoesNotExist:
             raise SupplyError("Строка не из этой накладной.")
+        if not line.price_known:
+            # Возврат уменьшает долг на стоимость товара, а она ещё прикидка (D-250).
+            raise SupplyError(f"«{line.material.name}»: сначала впишите цену этого прихода.")
         try:
             qty = Decimal(str(item.get("quantity")))
         except Exception:  # noqa: BLE001

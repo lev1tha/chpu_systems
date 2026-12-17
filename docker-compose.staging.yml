@@ -1,5 +1,5 @@
 # Тестовый стенд (test.chpucenter.com) на том же сервере, что и прод.
-# Как поднять и обновить — STAGING.md.
+# Как поднять и обновить — docs/STAGING.md.
 #
 #   docker compose -f docker-compose.staging.yml up -d --build
 #

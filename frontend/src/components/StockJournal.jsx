@@ -1,5 +1,5 @@
 /**
- * Лента «Движение» — журнал складских операций.
+ * Лента «История» — журнал складских операций.
  *
  * Показывает ВСЕ движения вперемешку по дате: приход, продажу, возврат,
  * списание, инвентаризацию. Продаж больше всего (каждая товарная строка чека —
@@ -9,31 +9,30 @@
  * Месяц по умолчанию НЕ выбран. Поставки вносят задним числом, и лента,
  * обрезанная текущим месяцем, прятала бы приход ровно в момент его ввода.
  */
-import { formatDate, formatMoney } from "../utils/format.js";
+import { formatDate, formatMoney, formatNumber } from "../utils/format.js";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import api from "../api/api.js";
+import { apiError } from "../api/errors.js";
+import { useAuth } from "../auth/AuthContext.jsx";
 import { downloadFile } from "../utils/download.js";
 import DataTable from "./DataTable.jsx";
 import MonthPicker from "./MonthPicker.jsx";
 import Field from "./Field.jsx";
+import { useUI } from "./UIProvider.jsx";
 
 const TYPES = ["SUPPLY", "SALE", "RETURN", "WRITE_OFF", "ADJUSTMENT", "CORRECTION", "TRANSFER"];
 
-/** Причина без того, что уже написано в соседних колонках.
- *
- * В журнале причина хранится самодостаточной фразой («Продажа по чеку №13 —
- * форекс 3мм»), потому что её читают и в админке, где колонок нет. В ленте
- * начало этой фразы дублирует колонки «Операция» и «Заказ», и самый широкий
- * столбец таблицы состоял из уже сказанного. Показываем хвост после тире;
- * полная фраза остаётся в подсказке по наведению.
- */
-function shortReason(row) {
+/** Куда ушло или откуда пришло — одной фразой: заказ и клиент у продажи,
+ *  поставщик и размеры у прихода, причина у остального. */
+export function moveText(row, t) {
   const text = row.reason || "";
-  if (row.type !== "SALE" && row.type !== "RETURN") return text;
-  const dash = text.indexOf(" — ");
-  return dash === -1 ? "" : text.slice(dash + 3);
+  const order = row.order_number ? t("stock4.order", { n: row.order_number }) : "";
+  if (row.type === "SALE" || row.type === "RETURN") return [order, row.client_name].filter(Boolean).join(" · ") || text;
+  if (row.type === "SUPPLY") return [row.supplier_name, text.replace(/^Поступление:\s*/, "")].filter(Boolean).join(" · ");
+  // Название операции уже стоит рядом — в тексте его не повторяем.
+  return text.replace(/^(Инвентаризация|Исправление прихода|Возврат поставщику)[:\s]*/, "");
 }
 
 // Приход — зелёным, расход — красным: цифру со знаком глазами не ищут.
@@ -47,20 +46,46 @@ const TONE = {
   CORRECTION: "blue",
 };
 
-export default function StockJournal() {
-  const { t, i18n } = useTranslation();
+export function MoveType({ row }) {
+  const { t } = useTranslation();
+  return row.supplier_return
+    ? <span className="badge amber">{t("journal.supplierReturn")}</span>
+    : <span className={`badge ${TONE[row.type] || ""}`}>{t(`logType.${row.type}`, row.type_display)}</span>;
+}
+
+/** Сколько ушло или пришло. У рулона — МЕТРЫ: отрезали 5 пог.м, а склад считает
+ *  площадь. Метры записаны в самой операции: партии бывают разной ширины. */
+export function MoveAmount({ row }) {
+  const { t } = useTranslation();
+  const metres = row.metres_changed == null ? null : Number(row.metres_changed);
+  const value = metres ?? row.sheets_changed ?? Number(row.quantity_changed);
+  const unit = metres != null ? t("unit.METER") : row.sheets_changed != null ? t("warehouse.sheetsShort") : t(`unit.${row.material_unit}`);
+  // Исправление прихода движения не несёт: «было → стало» — в причине.
+  if (!value) return <span className="muted">—</span>;
+  return (
+    <strong style={{ color: value < 0 ? "var(--danger-ink)" : "var(--ok-ink)", whiteSpace: "nowrap" }}>
+      {value > 0 ? "+" : "−"}{formatNumber(Math.abs(value), { max: 2 })} {unit}
+    </strong>
+  );
+}
+
+// `materialId` — открыли «Всю историю» из карточки материала.
+export default function StockJournal({ materialId = "" }) {
+  const { t } = useTranslation();
+  const { seesMoney } = useAuth();
+  const { toast } = useUI();
   const [rows, setRows] = useState([]);
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(1);
   const [type, setType] = useState("");
-  const [material, setMaterial] = useState("");
+  const [material, setMaterial] = useState(materialId);
   const [period, setPeriod] = useState({ year: new Date().getFullYear(), month: null });
   const [materials, setMaterials] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     api
-      .get("/warehouse/materials/", { params: { ordering: "name", page_size: 200 } })
+      .get("/warehouse/materials/", { params: { ordering: "name", page_size: 500 } })
       .then((r) => setMaterials(r.data.results));
   }, []);
 
@@ -80,7 +105,10 @@ export default function StockJournal() {
         setRows(r.data.results);
         setCount(r.data.count);
       })
+      // Не загрузилось — это не «движений нет».
+      .catch((e) => toast(apiError(e, t("common.loadFailed")), "error"))
       .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, type, material, period]);
 
   // Смена фильтра возвращает на первую страницу — иначе «страница 4» уводит в
@@ -100,66 +128,20 @@ export default function StockJournal() {
       label: t("journal.date"),
       render: (r) => fmtDate(r.happened_at),
     },
-    {
-      key: "type",
-      label: t("journal.type"),
-      render: (r) => (
-        r.supplier_return
-          ? <span className="badge amber">{t("journal.supplierReturn")}</span>
-          : <span className={`badge ${TONE[r.type] || ""}`}>{t(`logType.${r.type}`, r.type_display)}</span>
-      ),
-    },
+    { key: "type", label: t("journal.type"), render: (r) => <MoveType row={r} /> },
     { key: "material_name", label: t("checkout.material") },
+    { key: "quantity_changed", label: t("journal.change"), render: (r) => <MoveAmount row={r} /> },
     {
-      key: "quantity_changed",
-      label: t("journal.change"),
-      render: (r) => {
-        // У рулона показываем МЕТРЫ: в цехе отрезали 5 пог.м, а склад считает
-        // площадь, и «−8 кв.м» отвечает не на тот вопрос. Метры записаны в
-        // самой операции (ширина партии известна только там), поэтому берём их,
-        // а не делим площадь на ширину из карточки — партии бывают разной
-        // ширины, и деление врало бы.
-        const metres = r.metres_changed == null ? null : Number(r.metres_changed);
-        const value = metres ?? Number(r.quantity_changed);
-        const unit = metres == null ? t(`unit.${r.material_unit}`) : t("unit.METER");
-        // Исправление прихода движения не несёт: сам приход поправлен на
-        // месте, а «было → стало» — в причине. Возврат поставщику (RU-N23) —
-        // строка с минусом: приход над ним остаётся как в бумаге.
-        if (r.type === "CORRECTION" && !Number(r.quantity_changed)) return <span className="muted">—</span>;
-        return (
-          <strong
-            style={{
-              color: value < 0 ? "var(--danger-ink)" : "var(--ok-ink)",
-              whiteSpace: "nowrap",  // «−44.65 кв.м» не должно ломаться на две строки
-            }}
-          >
-            {value > 0 ? "+" : ""}
-            {value.toFixed(2)} {unit}
-          </strong>
-        );
-      },
+      key: "reason",
+      label: t("stock4.where"),
+      render: (r) => <span className="muted journal-reason" title={r.reason || ""}>{moveText(r, t) || "—"}</span>,
     },
-    // Стоимость движения (себестоимость продажи, списания, возврата
-    // поставщику) — только тем, кто видит деньги: складовщику сервер шлёт null.
-    {
+    // Стоимость движения — только тем, кто видит деньги.
+    ...(seesMoney ? [{
       key: "cost",
       label: t("journal.cost"),
       render: (r) => (r.cost != null && Number(r.quantity_changed) ? formatMoney(r.cost, { fraction: 2 }) : "—"),
-    },
-    {
-      key: "order_number",
-      label: t("journal.order"),
-      render: (r) => (r.order_number ? `№${r.order_number}` : "—"),
-    },
-    {
-      key: "reason",
-      label: t("journal.reason"),
-      render: (r) => (
-        <span className="muted journal-reason" title={r.reason || ""}>
-          {shortReason(r) || "—"}
-        </span>
-      ),
-    },
+    }] : []),
     {
       key: "created_by_username",
       label: t("journal.who"),

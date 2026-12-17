@@ -842,7 +842,18 @@ def restore_area(
         add = max(add, min((add / kim).quantize(Decimal("0.0001")), taken))
     remaining = add
     value = Decimal("0")
+    # Излишек пересчёта — на сколько подорожала полка, до тыйына по каждой партии
+    # (как `take_cost` у расхода): иначе Баланс не сходился на 0,01.
+    shelf = Decimal("0")
     moves = []
+
+    def put(roll, give):
+        nonlocal shelf
+        before = roll.shelf_value(roll.remaining_area)
+        roll.remaining_area += give
+        roll.save(update_fields=["remaining_area"])
+        shelf += roll.shelf_value(roll.remaining_area) - before
+
     for pk, part_area, _metres in lots or ():
         roll = by_pk.get(pk)
         if roll is None or remaining <= 0:
@@ -851,8 +862,7 @@ def restore_area(
         give = min(headroom, part_area, remaining)
         if give <= 0:
             continue
-        roll.remaining_area += give
-        roll.save(update_fields=["remaining_area"])
+        put(roll, give)
         value += roll.cost_of(give)
         remaining -= give
         moves.append((roll.pk, give))
@@ -863,18 +873,18 @@ def restore_area(
         if headroom <= 0:
             continue
         give = min(headroom, remaining)
-        roll.remaining_area += give
-        roll.save(update_fields=["remaining_area"])
+        put(roll, give)
         value += roll.cost_of(give)
         remaining -= give
         moves.append((roll.pk, give))
     if remaining > 0 and newest is not None:
-        newest.remaining_area += remaining
-        newest.save(update_fields=["remaining_area"])
+        put(newest, remaining)
         value += newest.cost_of(remaining)
         moves.append((newest.pk, remaining))
     elif remaining > 0:
-        value += remaining * (locked.purchase_price or Decimal("0"))
+        loose = remaining * (locked.purchase_price or Decimal("0"))
+        value += loose
+        shelf += loose
     locked.quantity += add
     locked.save(update_fields=["quantity", "updated_at"])
     if log_type:
@@ -885,7 +895,7 @@ def restore_area(
             reason=reason,
             receipt=receipt,
             created_by=user,
-            cost=(value.quantize(Decimal("0.01"))
+            cost=(shelf.quantize(Decimal("0.01"))
                   if log_type == InventoryLog.Type.ADJUSTMENT else None),
             **({"happened_at": happened_at} if happened_at else {}),
         )

@@ -120,12 +120,51 @@ def settle_invoice(invoice_id, supply: Supply, *, user=None) -> PurchaseInvoice:
     return invoice
 
 
+COUNTED = {"SHEET": "sheet_count", "ROLL": "length"}
+
+
+def with_counts(body: dict, counts) -> dict:
+    """Заявка с тем количеством, которое привезли на деле (D-249).
+
+    `counts` — по числу на строку заявки: листы, метры или единицы материала. Цена
+    единицы — как в заявке, сумма идёт за количеством; строка с нулём не приехала.
+    Доли из заявки при другом количестве не переносим: суммы в них уже не те."""
+    lines = body.get("lines") or []
+    if not isinstance(counts, list) or len(counts) != len(lines):
+        raise SupplyError("Заявку изменили — откройте её заново.")
+    out, changed = [], False
+    for line, raw in zip(lines, counts):
+        key = COUNTED.get(line.get("form"), "quantity")
+        try:
+            got, asked = Decimal(str(raw)), Decimal(str(line.get(key) or 0))
+        except ArithmeticError:
+            raise SupplyError("Впишите, сколько привезли.")
+        if not got.is_finite() or got < 0:
+            raise SupplyError("Количество не может быть отрицательным.")
+        if got == asked:
+            out.append(line)
+            continue
+        changed = True
+        if not got:
+            continue
+        new = {**line, key: str(got)}
+        for money in ("cost", "cost_fc"):
+            if line.get(money) not in (None, ""):
+                new[money] = str((Decimal(str(line[money])) * got / asked).quantize(Decimal("0.01")))
+        out.append(new)
+    if not out:
+        raise SupplyError("Ничего не приехало — принимать нечего.")
+    return {**body, "lines": out, **({"stakes": []} if changed else {})}
+
+
 @transaction.atomic
-def receive_invoice(invoice, *, day=None, user=None, own_money=False) -> Supply:
-    """«Принять на склад» как в счёте: то же самое, что провести приход руками."""
+def receive_invoice(invoice, *, day=None, user=None, own_money=False, counts=None) -> Supply:
+    """«Принять на склад» как в счёте или с тем количеством, что привезли."""
     from .stakes import set_stakes
     from .views import _post_cargo_from
 
+    if counts is not None:
+        invoice.body = with_counts(invoice.body, counts)        # сама заявка не меняется
     valid = read_body(invoice.body, day=day)
     lines = valid.pop("lines")
     supply = Supply.objects.create(

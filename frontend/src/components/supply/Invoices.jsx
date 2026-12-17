@@ -128,7 +128,7 @@ export function PrintInvoice({ invoice, onClose }) {
 }
 
 /** Счета, по которым ждём товар. `onReceive(invoice)` открывает окно прихода. */
-export default function InvoicesPanel({ isAdmin, reloadKey, onNew, onNoInvoice, onEdit, onReceive, onChanged, onOpenSupply }) {
+export default function InvoicesPanel({ isAdmin, reloadKey, onNew, onNoInvoice, onEdit, onReceive, onOpenSupply }) {
   const { t } = useTranslation();
   const { toast, confirm } = useUI();
   const unit = useUnit();
@@ -141,18 +141,6 @@ export default function InvoicesPanel({ isAdmin, reloadKey, onNew, onNoInvoice, 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [reloadKey]);
 
-  async function receive(inv) {
-    if (isAdmin) return onReceive(inv);
-    // Складовщик принимает как в счёте; разошлось — правит администратор.
-    if (!(await confirm(t("bills.receiveConfirm", { n: inv.label })))) return undefined;
-    try {
-      await api.post(`/warehouse/purchase-invoices/${inv.id}/receive/`, {});
-      toast(t("supplies.posted"));
-      load();
-      onChanged();
-    } catch (e) { toast(apiError(e, t("common.error")), "error"); }
-    return undefined;
-  }
   async function remove(inv) {
     const text = [t("bills.deleteConfirm", { n: inv.label }), Number(inv.paid) > 0 ? t("bills.deletePaid", { sum: som(inv.paid) }) : ""].filter(Boolean).join(" ");
     if (!(await confirm(text))) return;
@@ -189,7 +177,7 @@ export default function InvoicesPanel({ isAdmin, reloadKey, onNew, onNoInvoice, 
               </div>
             )}
             <div className="bill-actions">
-              <button type="button" onClick={() => receive(inv)}>{t("bills.receive")}</button>
+              <button type="button" onClick={() => onReceive(inv)}>{t("bills.receive")}</button>
               {isAdmin && Number(inv.left) > 0 && (
                 <button type="button" className="secondary" onClick={() => setPaying({ id: inv.id, label: inv.label, supplier: inv.supplier_name, left: inv.left })}>{t("bills.pay")}</button>
               )}

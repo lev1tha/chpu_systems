@@ -11,6 +11,7 @@
  * filtered / onReset  — список пуст ПОСЛЕ поиска или фильтра: вместо общего
  *                       «Нет данных» — «Ничего не найдено» и кнопка «Сбросить
  *                       фильтры»; пустая база показывает обычный `empty`
+ * card?(row)         — своё содержимое карточки на телефоне вместо «подпись — значение»
  * onRowClick?(row)    — строка (и карточка) открывается щелчком; кнопки внутри
  *                       строки гасят щелчок сами. Для клавиатуры в строке
  *                       должна быть своя кнопка «открыть»
@@ -30,6 +31,7 @@ export default function DataTable({
   filtered = false,
   onReset,
   onRowClick,
+  card,
 }) {
   const { t } = useTranslation();
 
@@ -128,7 +130,7 @@ export default function DataTable({
             className={`data-card ${rowClass?.(row) || ""}${onRowClick ? " clickable" : ""}`}
             {...rowProps(row)}
           >
-            {columns.map((c) => (
+            {card ? card(row) : columns.map((c) => (
               <div className="crow" key={c.key}>
                 <span className="k">{c.label}</span>
                 <span>{cell(c, row)}</span>

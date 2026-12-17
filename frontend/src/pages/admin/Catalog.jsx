@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import api from "../../api/api.js";
-import AdjustStockModal from "../../components/AdjustStockModal.jsx";
-import RollStocktakeModal from "../../components/RollStocktakeModal.jsx";
+import CountModal from "../../components/CountModal.jsx";
 import CatalogGrid from "../../components/CatalogGrid.jsx";
 import DataTable from "../../components/DataTable.jsx";
 import GalleryModal from "../../components/GalleryModal.jsx";
 import Modal from "../../components/Modal.jsx";
-import ReceiveStockModal from "../../components/ReceiveStockModal.jsx";
+import ReceiveFlow from "../../components/supply/ReceiveFlow.jsx";
+import ReturnPicker from "../../components/ReturnPicker.jsx";
+import WasteModal from "../../components/WasteModal.jsx";
 import LotsModal from "../../components/LotsModal.jsx";
 import MaterialCard from "../../components/MaterialCard.jsx";
 import MarkupHint from "../../components/MarkupHint.jsx";
@@ -180,7 +181,9 @@ const SectionLabel = ({ children }) => (
   </div>
 );
 
-export default function Catalog({ embedded = false, onShelf }) {
+// «Материалы»: список, а из него — всё, что делают со складом. Складовщик видит
+// то же без закупочных цен и правки карточек (D-249, D-251).
+export default function Catalog({ onShelf, onHistory, onChanged }) {
   const { t } = useTranslation();
   const { toast, confirm } = useUI();
   const [materials, setMaterials] = useState([]);
@@ -198,8 +201,8 @@ export default function Catalog({ embedded = false, onShelf }) {
   const [sites, setSites] = useState([]);
   const [gallery, setGallery] = useState(null);
   const [editing, setEditing] = useState(null);
-  const [receiving, setReceiving] = useState(null);
-  const [adjusting, setAdjusting] = useState(null);
+  // Открытое действие: {kind: "receive"|"waste"|"count"|"return", material?}.
+  const [act, setAct] = useState(null);
   const [bulk, setBulk] = useState(false);
   const [repricing, setRepricing] = useState(false);
   const [transferring, setTransferring] = useState(null);
@@ -400,10 +403,8 @@ export default function Catalog({ embedded = false, onShelf }) {
   // Список рулонов ДОШЁЛ (а не пустой, потому что ещё грузится или не
   // загрузился): пока его нет, судить о расхождении остатка с партиями нельзя.
   const [rollsLoaded, setRollsLoaded] = useState(false);
-  // Рулон, который сейчас промеряют рулеткой.
-  const [measuring, setMeasuring] = useState(null);
   // Партии материала — оттуда «Исправить приход» (только администратор).
-  const { isAdmin } = useAuth();
+  const { isAdmin, seesMoney } = useAuth();
   const [lotsOf, setLotsOf] = useState(null);
   const loadRolls = () =>
     api
@@ -485,10 +486,10 @@ export default function Catalog({ embedded = false, onShelf }) {
             </>
           ) : (
             <>
-              {qty(m.quantity)} <span className="muted">{t(`unit.${m.unit}`)}</span>
-              {m.sheets_remaining != null && (
-                <span className="muted"> · ≈{Math.round(Number(m.sheets_remaining))} {t("warehouse.sheetsShort")}</span>
-              )}
+              {/* Лист покупают и считают листами — они и впереди, площадь рядом. */}
+              {m.sheets_remaining != null
+                ? <>{formatNumber(m.sheets_remaining, { max: 1 })} {t("warehouse.sheetsShort")}{Number(m.quantity) > 0 && <span className="muted"> · {qty(m.quantity)} {t(`unit.${m.unit}`)}</span>}</>
+                : <>{qty(m.quantity)} <span className="muted">{t(`unit.${m.unit}`)}</span></>}
             </>
           )}
           {/* Пусто и «на исходе» — разные вещи. Только что заведённый каталог
@@ -581,38 +582,40 @@ export default function Catalog({ embedded = false, onShelf }) {
     [t("warehouse.type"), typeText(m)],
     [t("stock3.have"), renderQty(m)],
     [t("warehouse.retailPrice"), <>{renderRetail(m)}{belowCost(m)}</>],
-    [t("warehouse.purchasePrice"), renderBuy(m)],
+    [t("warehouse.purchasePrice"), seesMoney ? renderBuy(m) : null],
     [t("stock2.margin"), m.pricing?.margin_percent != null ? `${formatNumber(m.pricing.margin_percent, { max: 1 })}%` : null],
     [t("warehouse.critical"), m.stock_units && m.stock_units.kind !== "unit" ? `${qty(m.stock_units.min)} ${m.stock_units.label}` : qty(m.critical_balance)],
   ];
-  // Остаток рулона меряют по каждому рулону отдельно (акт с причиной), общее
-  // число в кв.м сервер у него не примет: оно списывало бы со старейшего.
-  // «Свести» видно, только когда есть хвост сверх партий.
+  const reload = () => { loadRolls(); load(); onChanged?.(); };
+  const open = (kind, material) => setAct({ kind, material });
+  // Каждый день — кнопками, редкое — под «Ещё» карточки.
   const cardActions = (m) => [
-    [t("common.edit"), () => setEditing(m)],
-    ...(m.sells_by_metre
-      ? [
-          ...rollsOf(m).map((r) => [
-            `${t("stocktake.button")} ${rollsOf(m).length > 1 ? r.code || `№${r.id}` : ""}`.trim(),
-            () => setMeasuring(r), `${r.code || `№${r.id}`} — ${r.metres_remaining} ${t("unit.METER")}`,
-          ]),
-          hasLotsTail(m) && [t("warehouse.reconcileLots"), () => reconcileLots(m), t("warehouse.reconcileTitle", { qty: qty(m.quantity), lots: qty(lotsAreaOf(m).toFixed(4)) })],
-        ]
-      : [[t("stock3.fixStock"), () => setAdjusting(m)]]),
+    [t("stock4.receive"), () => open("receive", m)],
+    Number(m.quantity) > 0 && [t("stock3.writeOff"), () => open("waste", m)],
+    [t("stock4.count"), () => open("count", m)],
+    isAdmin && Number(m.quantity) > 0 && [t("supplies.returnBtn"), () => open("return", m)],
+  ];
+  // «Свести» видно, только когда у рулонного материала есть хвост сверх партий.
+  const cardRare = (m) => [
+    isAdmin && [t("common.edit"), () => setEditing(m)],
     isAdmin && [t("stock3.lots"), () => setLotsOf(m)],
-    Number(m.quantity) > 0 && [t("stock3.transfer"), () => setTransferring(m)],
-    [t("warehouse.gallery"), () => setGallery(m)],
+    sites.length > 0 && Number(m.quantity) > 0 && [t("stock3.transfer"), () => setTransferring(m)],
+    (isAdmin || m.primary_image) && [t("warehouse.gallery"), () => setGallery(m)],
+    isAdmin && m.sells_by_metre && hasLotsTail(m) && [t("warehouse.reconcileLots"), () => reconcileLots(m), t("warehouse.reconcileTitle", { qty: qty(m.quantity), lots: qty(lotsAreaOf(m).toFixed(4)) })],
   ];
 
   return (
     <>
-      {!embedded && <h1>{t("warehouse.title")}</h1>}
       <div className="mat-bar">
-        <input className="search" placeholder={t("common.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input className="search" type="search" aria-label={t("common.search")} placeholder={t("common.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
         <button type="button" className={`pill${more || filters ? " on" : ""}`} aria-expanded={more} onClick={() => setMore(!more)}>
           {t("stock3.more")}{filters ? ` · ${filters}` : ""}
         </button>
-        <button type="button" onClick={() => setEditing({ ...EMPTY })}>+ {t("stock3.material")}</button>
+        <div className="mat-do">
+          <button type="button" onClick={() => open("receive")}>{t("stock4.receive")}</button>
+          <button type="button" className="secondary" onClick={() => open("waste")}>{t("stock3.writeOff")}</button>
+          <button type="button" className="secondary" onClick={() => open("count")}>{t("stock4.count")}</button>
+        </div>
       </div>
       {more && (
         <div className="mat-more">
@@ -640,8 +643,9 @@ export default function Catalog({ embedded = false, onShelf }) {
             </select>
           </div>
           <div>
-            {onShelf && <button type="button" className="secondary" onClick={onShelf}>{t("warehouse.tabShelf")}</button>}
-            <button type="button" className="secondary" onClick={() => setBulk(true)}>{t("grid.open")}</button>
+            {isAdmin && <button type="button" onClick={() => setEditing({ ...EMPTY })}>+ {t("stock3.material")}</button>}
+            <button type="button" className="secondary" onClick={onShelf}>{t("warehouse.tabShelf")}</button>
+            {isAdmin && <button type="button" className="secondary" onClick={() => setBulk(true)}>{t("grid.open")}</button>}
             {isAdmin && <button type="button" className="secondary" onClick={() => setRepricing(true)}>{t("stock2.repriceOpen")}</button>}
             {/* Каталог в Excel — с теми же фильтрами (XL-06). */}
             <button type="button" className="secondary"
@@ -663,6 +667,14 @@ export default function Catalog({ embedded = false, onShelf }) {
         columns={columns}
         rows={materials}
         onRowClick={(m) => setCardId(m.id)}
+        card={(m) => (
+          <div className="mat-row">
+            <button type="button" className="ghost mat-open" onClick={(e) => { e.stopPropagation(); setCardId(m.id); }}>{m.name}</button>
+            <div>{renderQty(m)}</div>
+            <div className="muted" style={{ fontSize: 12 }}>{typeText(m)}</div>
+            <div className="muted" style={{ fontSize: 13 }}>{renderRetail(m)}{belowCost(m)}</div>
+          </div>
+        )}
         filtered={!!(search || filters)}
         onReset={() => { setSearch(""); setTypeId(""); setColor(""); setForm(""); }}
         rowClass={(m) => (
@@ -671,14 +683,14 @@ export default function Catalog({ embedded = false, onShelf }) {
       />
 
       {card && (
-        <MaterialCard material={card} facts={cardFacts(card)} actions={cardActions(card)}
-          danger={() => removeMaterial(card)} onClose={() => setCardId(null)} />
+        <MaterialCard material={card} facts={cardFacts(card)} actions={cardActions(card)} rare={cardRare(card)}
+          danger={isAdmin ? () => removeMaterial(card) : undefined} onHistory={() => onHistory(card.id)} onClose={() => setCardId(null)} />
       )}
 
       {gallery && (
         <GalleryModal
           material={gallery}
-          manage
+          manage={isAdmin}
           onClose={() => setGallery(null)}
           onChanged={load}
         />
@@ -695,41 +707,10 @@ export default function Catalog({ embedded = false, onShelf }) {
         />
       )}
 
-      {measuring && (
-        <RollStocktakeModal
-          roll={measuring}
-          onClose={() => setMeasuring(null)}
-          onDone={() => {
-            loadRolls();
-            load();
-          }}
-        />
-      )}
-      {receiving && (
-        <ReceiveStockModal
-          material={receiving}
-          onClose={() => setReceiving(null)}
-          // Партии перечитываем вместе с материалами: без этого строка склада
-          // сравнивала НОВЫЙ остаток со СТАРЫМ списком партий и показывала
-          // несуществующий «хвост сверх партий» с кнопкой «Свести с рулонами».
-          // Ложная тревога уходила сама после F5 — то есть выглядела случайной.
-          onDone={() => {
-            loadRolls();
-            load();
-          }}
-        />
-      )}
-
-      {adjusting && (
-        <AdjustStockModal
-          material={adjusting}
-          onClose={() => setAdjusting(null)}
-          onDone={() => {
-            loadRolls();
-            load();
-          }}
-        />
-      )}
+      {act?.kind === "receive" && <ReceiveFlow material={act.material} onClose={() => setAct(null)} onSaved={reload} />}
+      {act?.kind === "waste" && <WasteModal material={act.material} onClose={() => setAct(null)} onDone={reload} />}
+      {act?.kind === "count" && <CountModal material={act.material} onClose={() => setAct(null)} onDone={reload} />}
+      {act?.kind === "return" && <ReturnPicker material={act.material} onClose={() => setAct(null)} onDone={reload} />}
 
       {transferring && (
         <TransferModal

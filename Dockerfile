@@ -26,10 +26,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt requirements-prod.txt ./
+COPY backend/requirements.txt backend/requirements-prod.txt ./
 RUN pip install -r requirements-prod.txt
 
-COPY . .
+# Содержимое backend/ ложится прямо в /app: пути внутри контейнера (/app/media,
+# /app/staticfiles, manage.py) те же, что были до разделения на папки.
+COPY backend/ ./
 
 # Собранный фронтенд кладём в образ: сервис migrate (entrypoint.sh release) выложит
 # его в том, который читает nginx на хосте (см. docker-compose.prod.yml).

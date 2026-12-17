@@ -1,3 +1,4 @@
+import re
 import uuid
 from decimal import Decimal
 
@@ -20,6 +21,7 @@ from .models import (
     Supply,
     SupplyLine,
 )
+from .supplies import guess_cost
 
 
 MAX_BACKDATE_DAYS = 366   # как у заказа задним числом (sales/views.py)
@@ -47,6 +49,14 @@ def check_op_day(value, what="Дата операции"):
             f"{what} — больше года назад. Проверьте год."
         )
     return value
+
+
+_PRICE = re.compile(r"(?:,\s*)?(?:сумма\s+)?(?:\d[\d\s.,]*→\s*)?\d[\d\s.,]*сом")
+
+
+def without_prices(text):
+    """Причина движения без закупочных сумм: в ленте складовщика их нет (D-251)."""
+    return _PRICE.sub("", text or "")
 
 
 def _sees_money(context) -> bool:
@@ -537,6 +547,33 @@ class InventoryLogSerializer(serializers.ModelSerializer):
     # Возврат поставщику — своя строка «Движения» с минусом и стоимостью
     # (RU-N23); тип в базе — корректировка, экран подписывает его отдельно.
     supplier_return = serializers.SerializerMethodField()
+    # Куда ушло и откуда пришло — прямо в строке (D-251).
+    client_name = serializers.SerializerMethodField()
+    supplier_name = serializers.SerializerMethodField()
+    # Целые листы — листами: «−2 листа», а не «−5,95 кв.м». Кусок остаётся площадью.
+    sheets_changed = serializers.SerializerMethodField()
+
+    def get_sheets_changed(self, obj):
+        m = obj.material
+        if not m.is_roll_material or m.sells_by_metre or not m.piece_area or not obj.quantity_changed:
+            return None
+        sheets = obj.quantity_changed / m.piece_area
+        whole = sheets.to_integral_value()
+        return int(whole) if whole and abs(sheets - whole) < Decimal("0.005") else None
+
+    def get_client_name(self, obj):
+        client = obj.receipt.client if obj.receipt_id else None
+        return client.full_name if client else ""
+
+    def get_supplier_name(self, obj):
+        return obj.supply.supplier.name if obj.supply_id and obj.supply.supplier_id else ""
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not _sees_money(self.context):
+            data["actual_price"] = None
+            data["reason"] = without_prices(data["reason"])
+        return data
 
     def get_cost(self, obj):
         return obj.cost if _sees_money(self.context) else None
@@ -559,11 +596,14 @@ class InventoryLogSerializer(serializers.ModelSerializer):
             # Метры у рулона — чем операцию мерили на самом деле. Пусто у
             # листа и штучного: там мера и есть та, что в quantity_changed.
             "metres_changed",
+            "sheets_changed",
             "actual_price",
             "cost",
             "reason",
             "receipt",
             "order_number",
+            "client_name",
+            "supplier_name",
             "created_by",
             "created_by_username",
             "happened_at",
@@ -628,7 +668,7 @@ class AdjustmentSerializer(_NumbersMixin, serializers.Serializer):
     (XL-03).
     """
 
-    NUMERIC = ("counted_quantity", "counted_sheets")
+    NUMERIC = ("counted_quantity", "counted_sheets", "expected")
 
     material = serializers.PrimaryKeyRelatedField(queryset=Material.objects.all())
     counted_quantity = serializers.DecimalField(
@@ -637,6 +677,8 @@ class AdjustmentSerializer(_NumbersMixin, serializers.Serializer):
     counted_sheets = serializers.DecimalField(
         max_digits=12, decimal_places=4, min_value=0, required=False, allow_null=True,
     )
+    # Сколько показывала система, когда считали (D-252).
+    expected = serializers.DecimalField(max_digits=14, decimal_places=4, required=False, allow_null=True)
     reason = serializers.CharField(required=False, allow_blank=True)
     # Дата пересчёта (G3-N3): недостача ложится в месяц пересчёта, а не ввода.
     happened_on = serializers.DateField(required=False, allow_null=True)
@@ -654,6 +696,57 @@ class AdjustmentSerializer(_NumbersMixin, serializers.Serializer):
         if sheets is not None:
             attrs["counted_quantity"] = _sheets_to_area(attrs["material"], sheets, "counted_sheets")
         return attrs
+
+
+class StockCountRowSerializer(_NumbersMixin, serializers.Serializer):
+    """Строка пересчёта: материал (кв.м, листы, штуки) или рулон (метры)."""
+
+    NUMERIC = ("counted_quantity", "counted_sheets", "counted_metres", "expected")
+
+    material = serializers.PrimaryKeyRelatedField(queryset=Material.objects.all(), required=False, allow_null=True)
+    roll = serializers.PrimaryKeyRelatedField(queryset=Roll.objects.all(), required=False, allow_null=True)
+    counted_quantity = serializers.DecimalField(
+        max_digits=14, decimal_places=4, min_value=0, required=False, allow_null=True)
+    counted_sheets = serializers.DecimalField(
+        max_digits=12, decimal_places=4, min_value=0, required=False, allow_null=True)
+    counted_metres = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=0, required=False, allow_null=True)
+    expected = serializers.DecimalField(max_digits=14, decimal_places=4, required=False, allow_null=True)
+
+    def validate(self, attrs):
+        if bool(attrs.get("material")) == bool(attrs.get("roll")):
+            raise serializers.ValidationError("Укажите материал или рулон.")
+        if attrs.get("roll"):
+            if attrs.get("counted_metres") is None:
+                raise serializers.ValidationError({"counted_metres": "Впишите, сколько метров намерили."})
+            return attrs
+        sheets, qty = attrs.get("counted_sheets"), attrs.get("counted_quantity")
+        if (sheets is None) == (qty is None):
+            raise serializers.ValidationError({"counted_quantity": "Впишите, сколько насчитали."})
+        if sheets is not None:
+            attrs["counted_quantity"] = _sheets_to_area(attrs["material"], sheets, "counted_sheets")
+        return attrs
+
+
+class StockCountSerializer(serializers.Serializer):
+    """Пересчёт склада списком (D-252)."""
+
+    rows = StockCountRowSerializer(many=True, allow_empty=False)
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    reason_code = serializers.ChoiceField(choices=RollStocktake.Reason.choices, required=False, allow_blank=True)
+    happened_on = serializers.DateField(required=False, allow_null=True)
+
+    def validate_happened_on(self, value):
+        return check_op_day(value, "Дата пересчёта")
+
+    def validate_rows(self, rows):
+        seen = set()
+        for row in rows:
+            key = ("r", row["roll"].pk) if row.get("roll") else ("m", row["material"].pk)
+            if key in seen:
+                raise serializers.ValidationError("Один и тот же материал вписан дважды.")
+            seen.add(key)
+        return rows
 
 
 class WriteOffSerializer(_NumbersMixin, serializers.Serializer):
@@ -1192,13 +1285,14 @@ class SupplyLineSerializer(_NumbersMixin, serializers.ModelSerializer):
         fields = [
             "id", "material", "material_name", "form",
             "width", "height", "length", "sheet_count",
-            "quantity", "unit", "unit_code", "cost", "cost_fc", "unit_cost", "code",
+            "quantity", "unit", "unit_code", "cost", "cost_fc", "unit_cost", "code", "price_known",
             # Партия строки — кнопке «Исправить приход» в карточке накладной.
             "roll", "return_unit", "returnable", "return_total",
             "cargo_cost", "full_cost", "full_unit_cost",
         ]
         extra_kwargs = {
             "roll": {"read_only": True},
+            "price_known": {"read_only": True},
             # У штучного материала количество ВВОДЯТ, у площадного оно считается
             # из размеров и присланное значение игнорируется (см. `line_quantity`).
             "quantity": {"required": False},
@@ -1353,6 +1447,7 @@ class SupplySerializer(_NumbersMixin, serializers.ModelSerializer):
     landed_total = serializers.SerializerMethodField()
     stakes = serializers.SerializerMethodField()
     cargo_for_number = serializers.SerializerMethodField()
+    price_known = serializers.BooleanField(read_only=True)
 
     def get_cargos(self, obj):
         return [
@@ -1388,13 +1483,17 @@ class SupplySerializer(_NumbersMixin, serializers.ModelSerializer):
             "stated_total", "paid_amount", "paid_account", "note", "lines",
             "is_opening", "currency", "rate",
             "total_cost", "discrepancy", "debt", "paid_total", "paid_cash", "overpaid",
-            "total_foreign", "paid_foreign", "debt_foreign", "returned_after", "period_closed",
+            "total_foreign", "paid_foreign", "debt_foreign", "returned_after", "period_closed", "price_known",
             "payments", "returns", "possible_duplicate_of",
             "cargos", "cargo_total", "landed_total", "stakes", "funds_known",
             "cargo_for", "cargo_for_number", "cargo_amount", "cargo_basis",
             "created_by", "created_by_name", "created_at",
         ]
         read_only_fields = ["created_by", "created_at", "cargo_for", "cargo_amount", "cargo_basis", "funds_known"]
+
+    def _keeper(self) -> bool:
+        request = self.context.get("request")
+        return bool(request) and not _sees_money(self.context)
 
     def get_possible_duplicate_of(self, obj):
         return (self.context.get("dupes") or {}).get(obj.id)
@@ -1471,7 +1570,15 @@ class SupplySerializer(_NumbersMixin, serializers.ModelSerializer):
         for line in attrs.get("lines") or []:
             errs = {}
             if currency == "KGS":
-                if line.get("cost") is None:
+                if line.get("cost") is None and self._keeper():
+                    # Складовщик закупочных цен не видит: сумма — прикидка по
+                    # прошлому закупу, настоящую впишет администратор (D-250).
+                    if line["material"].is_roll_material and line.get("form") == SupplyLine.Form.QTY:
+                        # Без размеров нет партии, а без партии цену потом не вписать.
+                        errs["form"] = ["Впишите размеры: листы или метры рулона."]
+                    else:
+                        line["cost"], line["price_known"] = guess_cost(line), False
+                elif line.get("cost") is None:
                     errs["cost"] = ["Укажите сумму строки."]
             else:
                 fc = line.get("cost_fc")

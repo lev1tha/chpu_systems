@@ -133,6 +133,10 @@ git checkout ИМЯ-ВЕТКИ && git pull
 docker compose -f docker-compose.staging.yml up -d --build
 ```
 
+Переход стенда на раскладку `backend/` + `frontend/` (декабрь 2026) — этими же
+командами: `.env.staging`, база и `/srv/chpucenter-staging/*` остаются на своих
+местах. Новую раскладку сначала проверяют здесь, потом выкладывают на прод.
+
 **Освежить данные (снова копия прода на эту минуту):**
 
 ```bash

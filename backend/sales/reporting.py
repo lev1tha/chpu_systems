@@ -199,3 +199,41 @@ def by_day(d_from, d_to):
         rev[day_of(it.returned_at)] -= it.sold_total
         cst[day_of(it.returned_at)] -= it.cost_total
     return rev, cst
+
+
+PULSE_DAYS = 14
+
+
+def pulse(days: int = PULSE_DAYS) -> dict:
+    """«Идут ли продажи»: последняя, сегодня, вчера, 7 дней, месяц и по дням.
+
+    Суммы — та же выручка, что в ОПиУ (`by_day`), поэтому день здесь и день в
+    отчёте не расходятся. Гарантийная переделка — не продажа: ни в число чеков,
+    ни в «последнюю» не входит."""
+    today = timezone.localdate()
+    month = today.replace(day=1)
+    first = min(month, today - timedelta(days=days - 1))
+    revenue, _ = by_day(first, today)
+    sold = sold_receipts().filter(is_warranty=False)
+    counts = defaultdict(int)
+    for moment in _between(sold, SOLD_ON, first, today).values_list(SOLD_ON, flat=True):
+        counts[timezone.localtime(moment).date()] += 1
+
+    def span(since, until=today):
+        wanted = [since + timedelta(days=i) for i in range((until - since).days + 1)]
+        return {
+            "date_from": since, "date_to": until,
+            "revenue": sum((revenue.get(d, ZERO) for d in wanted), ZERO),
+            "receipts": sum(counts.get(d, 0) for d in wanted),
+        }
+
+    yesterday = today - timedelta(days=1)
+    last = sold.filter(**{f"{SOLD_ON}__lt": day_after(today)}).order_by(f"-{SOLD_ON}", "-id").first()
+    return {
+        "today": span(today), "yesterday": span(yesterday, yesterday),
+        "week": span(today - timedelta(days=6)), "month": span(month),
+        "last": last and {
+            "id": last.pk, "number": last.order_number, "at": last.revenue_recognized_at, "total": last.total_price,
+        },
+        "days": [span(d, d) for d in (today - timedelta(days=i) for i in range(days))],
+    }

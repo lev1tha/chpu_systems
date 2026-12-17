@@ -29,6 +29,7 @@ from .cashflow import _balances, cash_flow, classify, entries
 from .investors import investor_liability
 from .money import ZERO, q2, split_evenly, total
 from .pnl import (
+    BLOCK_LABELS,
     _expenses_of, cargo_adjustments, days_of, entry_days, losses_qs, manual_cash_expenses, month_alloc,
     months_in, pnl, surplus_qs,
 )
@@ -253,7 +254,15 @@ def _pnl(line, d_from, d_to):
             sub("revenue", "Выручка", p["revenue"]), sub("cogs", "Себестоимость", -p["cogs_total"])]
     if line == "opex":
         return "Расходы цеха", -p["opex"]["total"], [
-            sub(f"kind:{r['kind_id']}", r["name"], -r["amount"]) for b in p["opex"]["blocks"] for r in b["rows"]]
+            sub(f"opex:{b['block']}", b["label"], -b["total"]) for b in p["opex"]["blocks"]]
+    if line.startswith("opex:"):
+        block = next((b for b in p["opex"]["blocks"] if b["block"] == line[5:]), None)
+        if block is None:
+            if line[5:] not in BLOCK_LABELS:
+                raise UnknownLine(line)
+            return BLOCK_LABELS[line[5:]], ZERO, []
+        return block["label"], -block["total"], [
+            sub(f"kind:{r['kind_id']}", r["name"], -r["amount"]) for r in block["rows"]]
     if line.startswith("kind:") and line[5:].isdigit():
         kind = ExpenseKind.objects.filter(pk=int(line[5:])).first()
         if kind is None:

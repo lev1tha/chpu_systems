@@ -61,6 +61,18 @@ class HomeView(_PeriodView):
         return Response(home(d_from, d_to))
 
 
+class SalesPulseView(APIView):
+    """GET /api/finance/sales-pulse/ — идут ли продажи: последняя, сегодня,
+    вчера, неделя, месяц и по дням (D-257)."""
+
+    permission_classes = [IsAdminOrAccountantRead]
+
+    def get(self, request):
+        from sales.reporting import pulse
+
+        return Response(pulse())
+
+
 class StatementView(_PeriodView):
     """GET /api/finance/statement/?report=pnl|cash-flow|balance&date_from=&date_to="""
 

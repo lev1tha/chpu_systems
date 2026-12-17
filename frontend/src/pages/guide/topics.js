@@ -16,6 +16,7 @@ export const PATHS = {
   finance: { a: "/admin/finance", c: "/acc/finance", i: "/inv/finance" },
   approvals: { a: "/admin/approvals", s: "/app/approvals", i: "/inv" },
   goods: { i: "/inv/goods" },
+  sales: { i: "/inv/sales" },
 };
 
 export const GROUPS = [
@@ -24,6 +25,7 @@ export const GROUPS = [
     key: "sale",
     topics: [
       { key: "sell", for: "as", to: "sale", images: ["cut", "cart"] },
+      { key: "watchSales", for: "i", to: "sales" },
       { key: "debt", for: "as", to: "receipts" },
       { key: "refund", for: "a", to: "receipts" },
     ],
@@ -45,6 +47,8 @@ export const GROUPS = [
     topics: [
       { key: "advance", for: "a", to: "finance", images: ["advance"] },
       { key: "expense", for: "a", to: "finance", images: ["expense"] },
+      { key: "tax", for: "a", to: "finance" },
+      { key: "taxSeen", for: "ci", to: "finance" },
       { key: "cashflow", for: "aci", to: "finance", images: ["cashflow"] },
       { key: "opening", for: "a", to: "finance", images: ["opening"] },
       { key: "balance", for: "aci", to: "finance", images: ["balance"] },

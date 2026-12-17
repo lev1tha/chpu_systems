@@ -48,9 +48,11 @@ def pnl_rows(p) -> list[dict]:
         _row("gross", "Валовая прибыль", p["gross_profit"], kind="total", level=0, always=True),
         _row("opex", "Расходы цеха", -p["opex"]["total"], kind="subtotal", level=0, always=True),
     ]
+    # Расходы цеха — разделами: материалы, постоянные, переменные (D-259).
     for block in p["opex"]["blocks"]:
+        rows.append(_row(f"opex:{block['block']}", block["label"], -block["total"], kind="group"))
         for r in block["rows"]:
-            rows.append(_row(f"kind:{r['kind_id']}", r["name"], -r["amount"]))
+            rows.append(_row(f"kind:{r['kind_id']}", r["name"], -r["amount"], level=2))
     rows += [
         _row("opex_cash_manual", L[chart.OPEX_CASH_MANUAL], -p["opex_cash_manual"], level=0),
         _row("cash_count", L[chart.CASH_COUNT], p["cash_count"], level=0),

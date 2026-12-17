@@ -33,6 +33,7 @@ const Shelf = lazy(() => import("./components/Shelf.jsx"));
 
 const Approvals = lazy(() => import("./pages/Approvals.jsx"));
 const InvestorGoods = lazy(() => import("./pages/InvestorGoods.jsx"));
+const InvestorSales = lazy(() => import("./pages/InvestorSales.jsx"));
 const Guide = lazy(() => import("./pages/Guide.jsx"));
 
 const ADMIN_NAV = [
@@ -94,11 +95,12 @@ const ACCOUNTANT_NAV = [
   },
 ];
 
-// Инвестор (D-240): согласует изменения, видит закупы и финансы.
+// Инвестор (D-240): согласует изменения, видит продажи (D-257), закупы и финансы.
 const INVESTOR_NAV = [
   {
     items: [
       { to: "/inv", label: "nav.approvals", end: true, icon: "clipboard", approvals: true },
+      { to: "/inv/sales", label: "nav.sales", icon: "cart" },
       { to: "/inv/goods", label: "nav.goods", icon: "package" },
       { to: "/inv/finance", label: "nav.finance", icon: "wallet" },
       { to: "/inv/guide", label: "nav.guide", icon: "info" },
@@ -208,6 +210,7 @@ export default function App() {
       {/* Инвестор */}
       <Route element={<ProtectedRoute requireInvestor><Layout nav={INVESTOR_NAV} /></ProtectedRoute>}>
         <Route path="/inv" element={<Approvals />} />
+        <Route path="/inv/sales" element={<InvestorSales />} />
         <Route path="/inv/goods" element={<InvestorGoods />} />
         <Route path="/inv/finance" element={<Finance />} />
         <Route path="/inv/guide" element={<Guide />} />

@@ -65,6 +65,7 @@ export default function Finance() {
   const [drill, setDrill] = useState(null);
   const [op, setOp] = useState(null);          // {op} — правка, {preset} — новая
   const [card, setCard] = useState(null);      // {type, …} — документ из детализации
+  const [openRow, setOpenRow] = useState(null); // строка «Настроек», открытая ссылкой с «Главного»
   const next = useLatest();
   const period = periodRange(code);
   const setTab = (v) => { setTabState(v); remember("financeTab", v); };
@@ -150,12 +151,13 @@ export default function Finance() {
         </div>
       </div>
 
-      <Tabs id="finance" panel={false} className="tabs-line" label={t("nav.finance")} value={tab} onChange={setTab}
+      <Tabs id="finance" panel={false} className="tabs-line" label={t("nav.finance")} value={tab} onChange={(v) => { setOpenRow(null); setTab(v); }}
         tabs={TABS.map((key) => ({ key, label: t(`fin3.tab.${key}`) }))} />
 
       {tab === "home" && (failed ? <LoadError onRetry={loadHome} /> : !home ? <p className="muted">{t("common.loading")}</p> : (
         <HomeTab data={home} period={period} code={code} revision={revision} readOnly={readOnly} onChanged={reload}
           onOpenSupply={(id) => setCard({ type: "supply", id })} onOpenReceipt={(id) => openLink({ type: "receipt", id })} onOpenPerson={(id) => setCard({ type: "participant", id })}
+          onOpenTax={() => { setOpenRow("tax"); setTabState("settings"); }}
           onDrill={(report, line) => setDrill({ report, line })}
           onReport={(f) => { setForm(f); setTab("reports"); }} />
       ))}
@@ -168,7 +170,7 @@ export default function Finance() {
       )}
       {tab === "settings" && (ready ? (
         <SettingsTab settings={settings} onSettings={setSettings} lock={lock} onLock={setLock} kinds={kinds} period={period}
-          readOnly={readOnly} onKinds={loadKinds} onChanged={reload}
+          openRow={openRow} readOnly={readOnly} onKinds={loadKinds} onChanged={reload}
           revision={revision} onOpenInvestor={(id) => setCard({ type: "participant", id })} />
       ) : <p className="muted">{t("common.loading")}</p>)}
 

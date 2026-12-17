@@ -6,10 +6,11 @@ import Hint from "../Hint.jsx";
 import Bills from "./Bills.jsx";
 import Receivables from "./Receivables.jsx";
 import ProfitSplit from "./ProfitSplit.jsx";
+import { TaxLine } from "./TaxSettings.jsx";
 import { Amount, num, rowLabel, signed, som } from "./common.jsx";
 
 // «Главное»: пять цифр, куда ушли деньги и сколько их стало.
-export default function HomeTab({ data, period, code, revision, readOnly, onDrill, onReport, onChanged, onOpenSupply, onOpenPerson, onOpenReceipt }) {
+export default function HomeTab({ data, period, code, revision, readOnly, onDrill, onReport, onChanged, onOpenSupply, onOpenPerson, onOpenReceipt, onOpenTax }) {
   const { t } = useTranslation();
   const tile = (label, value, sub, report, line, tone, hint) => (
     <div className="fin-tile-wrap">
@@ -36,6 +37,8 @@ export default function HomeTab({ data, period, code, revision, readOnly, onDril
         {tile(t("fin3.owedToUs"), data.owed_to_us, t("fin3.owedToUsSub"), "balance", "receivables", Number(data.owed_to_us) > 0 ? "accent" : null)}
         {tile(t("fin3.weOwe"), data.we_owe, t("fin3.weOweSub"), "balance", "liabilities_total", Number(data.we_owe) > 0 ? "danger" : null)}
       </div>
+
+      <TaxLine period={period} tax={data.tax} revision={revision} onOpen={onOpenTax} />
 
       {Math.abs(Number(data.gap)) >= 1 && (
         <button type="button" className="fin-alert" onClick={() => onReport("balance")}>

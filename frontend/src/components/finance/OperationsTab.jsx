@@ -6,6 +6,7 @@ import { formatDate } from "../../utils/format.js";
 import { isCanceled, useLatest } from "../../utils/latest.js";
 import DataTable from "../DataTable.jsx";
 import LoadError from "../LoadError.jsx";
+import OptionPicker from "../OptionPicker.jsx";
 import { signed, som } from "./common.jsx";
 
 const FILTERS = {
@@ -74,10 +75,8 @@ export default function OperationsTab({ period, revision, kinds, onOpen }) {
         <input className="search" type="search" value={search} placeholder={t("common.search")} aria-label={t("common.search")}
           onChange={(e) => setSearch(e.target.value)} style={{ maxWidth: 280 }} />
         {["ALL", "EXPENSES", "INVESTMENTS"].includes(filter) && (
-          <select value={kind} aria-label={t("fin3.article")} onChange={(e) => setKind(e.target.value)} style={{ maxWidth: 260 }}>
-            <option value="">{t("fin3.allArticles")}</option>
-            {kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
-          </select>
+          <OptionPicker value={kind} aria-label={t("fin3.article")} onChange={setKind} style={{ width: 260 }}
+            emptyLabel={t("fin3.allArticles")} options={kinds.map((k) => ({ value: k.id, label: k.name }))} />
         )}
       </div>
       {failed && <LoadError onRetry={load} />}

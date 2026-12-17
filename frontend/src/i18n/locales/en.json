@@ -65,6 +65,7 @@
     "openingBalances": "Opening balances",
     "shelf": "Leftover shelf",
     "approvals": "Approvals",
+    "sales": "Sales",
     "goods": "Purchases",
     "guide": "Guide"
   },
@@ -1106,7 +1107,7 @@
     "revenueAll": "Revenue (material and work)",
     "stockSoldAtCost": "Went into orders (at cost)",
     "blockBelow": "Interest and taxes",
-    "belowBlockHint": "Loan interest reduces net profit. Tax payments are cash only: the tax itself (4% of revenue) is accrued automatically.",
+    "belowBlockHint": "Loan interest reduces net profit. Tax payments are cash only: the tax itself is accrued automatically at the rate from the settings.",
     "grossProfit": "Gross profit",
     "grossProfitFormula": "revenue {{revenue}} − cost {{cogs}} − losses {{losses}}",
     "grossProfitFormulaSurplus": "revenue {{revenue}} − cost {{cogs}} + surplus {{surplus}}",
@@ -1241,7 +1242,7 @@
     "editTitle": "Expense type settings",
     "name": "Name",
     "namePh": "e.g. Advertising, Taxes, Machine repair",
-    "block": "Which block to show it in",
+    "block": "What kind of expense is it",
     "builtinHint": "Built-in type: name and order can change, the block cannot.",
     "needName": "Enter a name",
     "created": "Expense type added",
@@ -1664,7 +1665,7 @@
     "exportHint": "“Period report” — P&L, cash flow (cash / non-cash / total) and the reconciliation in one file, with the tax basis; opens in Excel."
   },
   "assetTax": {
-    "title": "Depreciation and tax",
+    "title": "Depreciation and payroll",
     "hint": "Changing these settings does not touch purchases already entered: each one keeps its own decision and life.",
     "threshold": "Capitalisation threshold",
     "thresholdHint": "An “Investments” purchase from this amount is an asset with depreciation; cheaper ones are expensed at once",
@@ -1673,20 +1674,29 @@
     "notSet": "not set"
   },
   "taxRates": {
-    "title": "Tax rate on revenue",
-    "hint": "A new rate applies from its month and does not recalculate the past. Closed months cannot be changed.",
+    "title": "Tax on revenue",
+    "hint": "A new rate applies from its month; past months stay as they are. If a rate was entered wrong, correct it with the pencil. Closed months cannot be changed.",
     "empty": "No rate set — no tax is accrued.",
     "since": "from {{month}}",
     "validFrom": "From month",
     "rate": "Rate, %",
-    "add": "Add rate",
-    "added": "Rate added",
+    "added": "Rate saved",
     "needBoth": "Enter the month and the rate",
     "confirmDelete": "Delete the rate from {{month}}? Tax for those months will use the previous rate.",
     "basis": "Tax basis",
     "basis_ACCRUAL": "Accrual (of revenue)",
     "basis_CASH": "Cash (of money received)",
-    "basisHint": "“Accrual” taxes the month's revenue (as decided on 07.10); “cash” taxes the money received from clients in the month, net of refunds. The basis changes from the record's month and follows the period lock: past months are not rewritten."
+    "basisHint": "“Accrual” taxes the month's revenue (as decided on 07.10); “cash” taxes the money received from clients in the month, net of refunds. The basis changes from the record's month and follows the period lock: past months are not rewritten.",
+    "change": "Change the rate",
+    "edit": "Correct the rate from {{month}}",
+    "now": "current",
+    "before": "previously {{rate}}",
+    "lineRate": "Tax {{rate}} of revenue",
+    "lineNone": "No tax is accrued",
+    "forPeriod": "for the period {{sum}}",
+    "log": "Who changed it and when",
+    "confirmPast": "From {{month}} the rate becomes {{rate}} instead of {{was}}. Tax and net profit from that month will be recalculated. Continue?",
+    "lineRateCash": "Tax {{rate}} of money received"
   },
   "terms": {
     "revenue": "Orders placed in the period — by order day, including orders on credit and prepaid ones. A refund reduces revenue on the day it is made. Unpaid online invoices are not included.",
@@ -1703,7 +1713,7 @@
     "disposal": "A machine broke or was disposed of: its remaining value is written off at once in that month.",
     "operating": "Operating profit — EBITDA minus depreciation. What the workshop earned by its work.",
     "interest": "Loan interest — the price of borrowed money. The loan principal itself is not an expense: it is in the cash flow, financing activities.",
-    "tax": "Tax on revenue at the current rate (4% from October 2026). Accrued automatically; paying it is cash only and does not reduce profit a second time.",
+    "tax": "Tax on revenue at the current rate (Settings → “Tax on revenue”). Accrued automatically; paying it is cash only and does not reduce profit a second time.",
     "net": "Net profit — what remains after all expenses, depreciation, interest and tax.",
     "capex": "Capital expenditure — equipment and workshop improvements from the threshold (20,000 som). Cash leaves at once, while the price reaches profit in parts — through depreciation.",
     "margin": "Margin — the share of revenue left as profit, in percent.",
@@ -1872,7 +1882,9 @@
     "nothing": "No one found",
     "more": "Showing the first {{shown}} of {{total}} — refine the search",
     "debtMark": "debt {{sum}}",
-    "creditMark": "advance {{sum}}"
+    "creditMark": "advance {{sum}}",
+    "type": "Start typing a name",
+    "none": "Nothing found"
   },
   "boundary": {
     "title": "Something went wrong",
@@ -2763,8 +2775,6 @@
       "DIVIDEND": "to whom, for what period"
     },
     "moneyFrom": "Where from",
-    "grpShop": "Shop expenses",
-    "grpInvest": "Equipment and premises",
     "grpOwner": "To the owner",
     "grpOther": "Loans and investors",
     "asWithdrawal": "Record as a withdrawal",
@@ -2988,7 +2998,11 @@
       "cash_flow_investing": "Invested in assets (deducted)",
       "cash_operating_client_advances": "Client advances (not revenue yet)",
       "cash_operating_expenses": "Shop expenses (P&L categories)",
-      "cash_financing_dividends_in": "Dividends received"
+      "cash_financing_dividends_in": "Dividends received",
+      "pnl_opex_FIXED": "Fixed expenses",
+      "pnl_opex_VARIABLE": "Variable expenses",
+      "pnl_opex_MATERIALS": "Materials (transport and other)",
+      "pnl_opex_INVESTMENT": "Purchases below the capitalisation threshold"
     },
     "bridge": {
       "net_profit": "Net profit",
@@ -3038,7 +3052,34 @@
     "f_outside": "transfers and balance entries",
     "f_closing": "closing balance",
     "investNote": "Investments are shown as a plus: the money became equipment, and the Equipment line of the balance sheet grew by the same amount.",
-    "investDeducted": "became an asset on the balance sheet; deducted from net cash flow"
+    "investDeducted": "became an asset on the balance sheet; deducted from net cash flow",
+    "findArticle": "Other: find a category",
+    "addArticleNamed": "+ new category “{{name}}”",
+    "section": {
+      "operating": "Operating · {{name}}",
+      "move": "Section of “{{name}}”",
+      "moved": "“{{name}}” is now in “{{section}}”",
+      "FIXED": {
+        "name": "Fixed",
+        "hint": "Paid every month: rent, internet, security, salaries."
+      },
+      "VARIABLE": {
+        "name": "Variable",
+        "hint": "As the work goes: business trips, fuel, advertising, machine repair."
+      },
+      "MATERIALS": {
+        "name": "Materials",
+        "hint": "Transport, loaders and other costs around materials. Purchases themselves are counted from receipts of goods."
+      },
+      "BELOW": {
+        "name": "Interest and taxes",
+        "hint": "Shown below operating profit."
+      },
+      "INVESTMENT": {
+        "name": "Investments · equipment and workshop",
+        "hint": "Lasts for years: a machine, workshop renovation. Reduces profit in parts, through depreciation."
+      }
+    }
   },
   "cargo": {
     "fillInvestor": "Choose the investor and enter the amount, or press “Only mine”.",
@@ -3552,6 +3593,31 @@
           "Correct and save it, or delete it. Reports recalculate by themselves."
         ],
         "note": "An advance is cancelled in the client card."
+      },
+      "watchSales": {
+        "title": "See whether sales are coming in",
+        "steps": [
+          "Open “$t(nav.sales)”. The top line says when the last sale was.",
+          "Below are revenue for today, yesterday, the week and the month.",
+          "Click an amount or a day to see which receipts make it up."
+        ],
+        "note": "The page refreshes itself every minute."
+      },
+      "tax": {
+        "title": "Change the tax rate",
+        "steps": [
+          "Open “$t(nav.finance)” → “$t(fin3.tab.settings)” → “$t(taxRates.title)”.",
+          "Click “$t(taxRates.change)”, enter the percentage and the month it applies from.",
+          "Click “$t(common.save)”."
+        ],
+        "note": "Past months keep the old rate. If it was entered wrong, correct it with the pencil. If there is an investor, the new rate takes effect after they agree."
+      },
+      "taxSeen": {
+        "title": "See the tax rate and who changed it",
+        "steps": [
+          "Open “$t(nav.finance)”. Below the figures are the rate, its first month and the previous rate.",
+          "Click that line to see who changed the rate and when."
+        ]
       }
     },
     "words": {
@@ -3646,5 +3712,22 @@
         "d": "Check the month at the top. Zero rows open with the button under the table."
       }
     }
+  },
+  "invSales": {
+    "title": "Sales",
+    "hint": "View only. The page refreshes itself every minute.",
+    "going": "Sales are coming in.",
+    "noneToday": "No sales yet today.",
+    "never": "No sales yet.",
+    "lastToday": "The last one was today at {{time}}, {{sum}}.",
+    "lastOn": "The last one was on {{date}}, {{sum}}.",
+    "stale": "Could not refresh; showing earlier data.",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "week": "7 days",
+    "month": "Month to date",
+    "byDay": "By day",
+    "byDayHint": "Revenue for the day net of refunds, and the number of receipts. Click a day to see its sales.",
+    "recent": "Latest receipts"
   }
 }

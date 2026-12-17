@@ -108,6 +108,7 @@ const ICONS = {
       <path d="m12 5 7 7-7 7" />
     </>
   ),
+  "chevron-down": <path d="m6 9 6 6 6-6" />,
   "chevron-right": <path d="m9 18 6-6-6-6" />,
   pencil: (
     <>

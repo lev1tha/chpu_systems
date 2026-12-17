@@ -23,6 +23,7 @@ import Field from "./Field.jsx";
 import LoadError from "./LoadError.jsx";
 import Modal from "./Modal.jsx";
 import MonthPicker from "./MonthPicker.jsx";
+import OptionPicker from "./OptionPicker.jsx";
 import ShelfPutModal from "./ShelfPutModal.jsx";
 import Tabs from "./Tabs.jsx";
 import { useUI } from "./UIProvider.jsx";
@@ -232,10 +233,8 @@ export default function Shelf({ embedded = false }) {
           value={filters.q}
           onChange={set("q")}
         />
-        <select aria-label={t("shelf.colMaterial")} value={filters.material} onChange={set("material")}>
-          <option value="">{t("shelf.allMaterials")}</option>
-          {materials.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select>
+        <OptionPicker aria-label={t("shelf.colMaterial")} value={filters.material} emptyLabel={t("shelf.allMaterials")}
+          options={materials.map((m) => ({ value: m.id, label: m.name }))} onChange={(id) => set("material")({ target: { value: String(id) } })} />
         <select aria-label={t("shelf.measure")} value={filters.measure} onChange={set("measure")}>
           <option value="">{t("shelf.allMeasures")}</option>
           {["SQM", "METER", "PIECE"].map((m) => <option key={m} value={m}>{t(`shelf.measure${m}`)}</option>)}

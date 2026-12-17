@@ -9,6 +9,7 @@ import Field from "./Field.jsx";
 import { Segmented } from "./finance/common.jsx";
 import Icon from "./Icon.jsx";
 import Modal from "./Modal.jsx";
+import OptionPicker from "./OptionPicker.jsx";
 import { useUI } from "./UIProvider.jsx";
 
 // «Списать»: материал, сколько, почему (D-253). Лист считаем листами, рулон —
@@ -130,11 +131,9 @@ export default function WasteModal({ material, onClose, onDone }) {
           <div className="sup-item" key={i}>
             <div className={`sup-line no-sum${material ? " one" : ""}`}>
               {!material && (
-                <select aria-label={`${t("checkout.material")} ${i + 1}`} value={l.material} aria-invalid={err && !m ? true : undefined}
-                  onChange={(e) => setLine(i, { ...newLine(matById[e.target.value]), amount: "" })}>
-                  <option value="">{t("supplies.pickMaterial")}</option>
-                  {have.map((x) => <option key={x.id} value={x.id}>{x.name} — {leftOf(x)}</option>)}
-                </select>
+                <OptionPicker aria-label={`${t("checkout.material")} ${i + 1}`} value={l.material} aria-invalid={err && !m ? true : undefined}
+                  placeholder={t("supplies.pickMaterial")} options={have.map((x) => ({ value: x.id, label: x.name, hint: leftOf(x) }))}
+                  onChange={(id) => setLine(i, { ...newLine(matById[String(id)]), amount: "" })} />
               )}
               <label className="stake-unit">
                 <input type="text" inputMode="decimal" placeholder="0" autoFocus={!!material} aria-label={`${t("supplies.howMany")} ${i + 1}`}

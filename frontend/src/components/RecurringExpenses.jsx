@@ -6,6 +6,7 @@ import { apiError } from "../api/errors.js";
 import Field, { focusFirstInvalid } from "./Field.jsx";
 import Icon from "./Icon.jsx";
 import Modal from "./Modal.jsx";
+import OptionPicker from "./OptionPicker.jsx";
 import { useUI } from "./UIProvider.jsx";
 import { formatMoney } from "../utils/format.js";
 
@@ -148,9 +149,7 @@ export default function RecurringExpenses({ kinds, readOnly, onChanged }) {
         >
           <div className="row">
             <Field className="grow" label={t("recurring.kind")} required error={errors.kind}>
-              <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
-                {allowed.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
-              </select>
+              <OptionPicker value={form.kind} onChange={(kind) => setForm({ ...form, kind })} options={allowed.map((k) => ({ value: k.id, label: k.name }))} />
             </Field>
             <Field className="grow" label={t("fixed.forWhat")}>
               <input value={form.name} placeholder={t("recurring.namePh")} onChange={(e) => setForm({ ...form, name: e.target.value })} />

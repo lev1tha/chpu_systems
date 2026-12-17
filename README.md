@@ -1,12 +1,30 @@
 # ЧПУ Система — склад, продажи и финансы для мастерской ЧПУ-резки
 
-Бэкенд: **Django 6.0 + DRF + JWT**. Фронтенд: **React 18 + Vite** (`./frontend`).
+Бэкенд: **Django 6.0 + DRF + JWT** (`backend/`). Фронтенд: **React 18 + Vite** (`frontend/`).
+
+## Что где лежит
+
+| Папка | Что внутри |
+|-------|------------|
+| `backend/` | Django: приложения, `config`, `manage.py`, `requirements*.txt`; локальные `.env`, `db.sqlite3` и `media/` (не в git) |
+| `frontend/` | React: экраны, стили, переводы |
+| `docs/` | Инструкции, решения владельца, история; `docs/ui-review/` — скриншоты ревизии интерфейса |
+| `deploy/` | Скрипты для сервера: копии базы, стенд, nginx, точка входа контейнера |
+| корень | `Dockerfile`, `docker-compose.*.yml` и примеры `.env.prod` / `.env.staging` |
+
+Начать с: [docs/HANDOVER.md](docs/HANDOVER.md) (как всё устроено),
+[docs/ИНСТРУКЦИЯ.md](docs/ИНСТРУКЦИЯ.md) (как работать),
+[docs/DEPLOY.md](docs/DEPLOY.md) (сервер), [docs/STAGING.md](docs/STAGING.md) (стенд).
+
+**Команды `python manage.py …` выполняются из папки `backend/`**, команды `npm …` —
+из `frontend/`, `docker compose …` — из корня.
 
 ## Запуск бэкенда
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
+cd backend
 pip install -r requirements.txt
 
 cp .env.example .env          # заполнить реальные токены при необходимости
@@ -25,7 +43,7 @@ python manage.py runserver
 непустой базе — `--create-users`; только каталог без учёток — `--no-users`.
 
 > На боевой базе `seed` не запускают: там данные настоящие, учётки заведены
-> отдельно (см. `CONTINUE_HERE.md`). Пароли храните в менеджере паролей, не в
+> отдельно (см. `docs/CONTINUE_HERE.md`). Пароли храните в менеджере паролей, не в
 > репозитории.
 
 Отдельно от логина, экраны **«Финансы»** и **«Обзор»** в админке закрыты
@@ -132,8 +150,8 @@ python manage.py runserver
 
 ## Интеграции
 
-Токены и ключи читаются из окружения (`.env`) — см. `.env.example`.
-Платёжный шлюз абстрагирован (`integrations/payments.py`): по умолчанию `mock`
+Токены и ключи читаются из окружения (`.env`) — см. `backend/.env.example`.
+Платёжный шлюз абстрагирован (`backend/integrations/payments.py`): по умолчанию `mock`
 для разработки; реальный провайдер регистрируется в `get_gateway()`.
 
 ## Запуск фронтенда (React + Vite)
@@ -164,12 +182,12 @@ npm run dev          # http://localhost:5710 (проксирует /api на Dja
 ## Telegram-боты
 
 ```bash
-# Бот клиентов (long polling): верификация по контакту, «Мои чеки/заказы»
+# Из папки backend/. Бот клиентов (long polling): верификация по контакту, «Мои чеки/заказы»
 python manage.py run_customer_bot
 ```
 
 Алерты персонала о низком остатке отправляются автоматически из бэкенда
-(`integrations/telegram.py`) — нужен `TELEGRAM_STAFF_BOT_TOKEN` и
+(`backend/integrations/telegram.py`) — нужен `TELEGRAM_STAFF_BOT_TOKEN` и
 `TELEGRAM_STAFF_CHAT_IDS` в `.env`. Без токенов вызовы тихо логируются (no-op).
 
 ## Платёжный шлюз
@@ -186,6 +204,7 @@ python manage.py run_customer_bot
 ## Тесты
 
 ```bash
+cd backend
 python manage.py test                       # SQLite, ~25 с (PostgreSQL ~80 с)
 python manage.py test --parallel 4          # быстрее (на PostgreSQL ~20 с)
 python manage.py test --shuffle 1           # случайный порядок (семя 1): тесты не должны зависеть друг от друга
@@ -197,13 +216,13 @@ DATABASE_URL=postgres://user@127.0.0.1:5432/postgres python manage.py test --par
 Около 1400 тестов (на 2026-10-10 — 1428; на PostgreSQL ни один не пропускается, на
 SQLite несколько тестов гонок пропускаются): модели, сервисы продаж/склада,
 edge-кейсы возвратов/долга/FIFO, себестоимость, ОПиУ/ОДДС/сверка, золотой набор
-операций за квартал (`finance/tests_golden.py`), фильтры клиентов, лимиты входа,
+операций за квартал (`backend/finance/tests_golden.py`), фильтры клиентов, лимиты входа,
 идемпотентность `seed` — все должны быть зелёными. Число проверяйте прогоном, а не
 этой строкой.
 
 Тесты не зависят от текущей даты: даты, привязанные к «сегодня», либо считаются
 от середины месяца, либо часы фиксируются в самом тесте (`freeze_now` в
-`warehouse/tests_stock_on_date.py`) — раньше часть тестов падала 1-го и 2-го
+`backend/warehouse/tests_stock_on_date.py`) — раньше часть тестов падала 1-го и 2-го
 числа месяца.
 
 **CI** (`.github/workflows/ci.yml`): на каждый push и pull request — миграции

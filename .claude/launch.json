@@ -4,7 +4,7 @@
     {
       "name": "backend",
       "runtimeExecutable": ".venv/bin/python",
-      "runtimeArgs": ["manage.py", "runserver", "127.0.0.1:8710"],
+      "runtimeArgs": ["backend/manage.py", "runserver", "127.0.0.1:8710"],
       "port": 8710
     },
     {

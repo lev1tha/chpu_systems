@@ -21,7 +21,7 @@ upstream chpu_app {
 # 30 запросов в минуту с одного адреса + запас burst=20 без задержки: живой
 # человек (и целый офис за одним адресом) до этого не доберётся, перебор
 # паролей упрётся. Это ПЕРВЫЙ рубеж; второй — счётчик неудачных попыток в
-# самом Django (accounts/throttling.py).
+# самом Django (backend/accounts/throttling.py).
 map $uri $chpu_login_key {
     default                  "";
     /api/token/              $binary_remote_addr;
@@ -86,7 +86,7 @@ server {
     # заголовок игнорируется, подделать его нельзя.
     # Диапазоны получены 2026-10-10 с https://www.cloudflare.com/ips-v4 и
     # https://www.cloudflare.com/ips-v6. Cloudflare меняет их редко, но
-    # меняет — раз в полгода сверяйте и обновляйте список (DEPLOY.md,
+    # меняет — раз в полгода сверяйте и обновляйте список (docs/DEPLOY.md,
     # «Включение защиты входа»).
     set_real_ip_from 173.245.48.0/20;
     set_real_ip_from 103.21.244.0/22;
@@ -144,7 +144,7 @@ server {
         proxy_set_header X-Real-IP         $remote_addr;
         proxy_set_header X-Forwarded-For   $remote_addr;
         # Без этого заголовка Django за прокси считает соединение http —
-        # см. SECURE_PROXY_SSL_HEADER в config/settings.py.
+        # см. SECURE_PROXY_SSL_HEADER в backend/config/settings.py.
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-Host  $host;
 

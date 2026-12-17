@@ -24,8 +24,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install pip-audit==2.7.3
-      - name: Аудит requirements-prod.txt
-        run: pip-audit -r requirements-prod.txt --strict --progress-spinner off
+      - name: Аудит backend/requirements-prod.txt
+        run: pip-audit -r backend/requirements-prod.txt --strict --progress-spinner off
 
   npm-audit:
     name: npm audit (frontend, только продовые пакеты)

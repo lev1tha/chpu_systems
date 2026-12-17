@@ -10,7 +10,7 @@
 # стенде, пропадает: стенд после запуска — копия прода на эту минуту плюс
 # миграции из кода стенда.
 #
-# Переменные (по умолчанию — раскладка из STAGING.md): PROD_DIR, STAGING_DIR,
+# Переменные (по умолчанию — раскладка из docs/STAGING.md): PROD_DIR, STAGING_DIR,
 # PROD_MEDIA, STAGING_MEDIA. YES=1 — не спрашивать подтверждение.
 set -euo pipefail
 
@@ -31,7 +31,7 @@ die() { echo "ОШИБКА: $*" >&2; exit 1; }
 [ "${PROD_MEDIA%/}" != "${STAGING_MEDIA%/}" ] \
     || die "PROD_MEDIA и STAGING_MEDIA указывают в одно место"
 [ -f "$STAGING_DIR/docker-compose.staging.yml" ] || die "нет $STAGING_DIR/docker-compose.staging.yml"
-[ -f "$STAGING_DIR/.env.staging" ] || die "нет $STAGING_DIR/.env.staging (см. STAGING.md)"
+[ -f "$STAGING_DIR/.env.staging" ] || die "нет $STAGING_DIR/.env.staging (см. docs/STAGING.md)"
 grep -q '^name: chpucenter-staging$' "$STAGING_DIR/docker-compose.staging.yml" \
     || die "в compose-файле стенда нет 'name: chpucenter-staging' — не уверен, что пишу не в прод"
 

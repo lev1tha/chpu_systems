@@ -4,17 +4,19 @@
 .gitignore
 .venv/
 venv/
-__pycache__/
-*.py[cod]
+**/__pycache__/
+**/*.py[cod]
 
 # Локальные база и загруженные файлы — на проде свои (Postgres + том media).
-db.sqlite3
-media/
-staticfiles/
+# Шаблон без **/ действует только в корне контекста, а эти файлы лежат в backend/.
+**/db.sqlite3
+backend/media/
+backend/staticfiles/
 
 # Секреты
-.env
-.env.prod
+**/.env
+**/.env.prod
+**/.env.staging
 
 # Фронтенд собирается внутри образа из исходников (стадия `frontend` в
 # Dockerfile копирует frontend/ целиком — поэтому его картинки и иконки
@@ -23,18 +25,18 @@ node_modules/
 **/node_modules/
 frontend/dist/
 
-# Не нужно ни в одной стадии образа (Dockerfile копирует только backend-код,
-# frontend/ и deploy/entrypoint.sh). Скриншоты ревизии интерфейса весят ~50 МБ,
-# а в git они остаются — здесь они только не попадают в контекст сборки.
-ui-review/
+# Не нужно ни в одной стадии образа (Dockerfile копирует только backend/,
+# frontend/ и deploy/entrypoint.sh). Скриншоты ревизии интерфейса
+# (docs/ui-review) весят ~50 МБ, а в git они остаются — здесь они только не
+# попадают в контекст сборки.
 docs/
 .github/
 *.tsv
 **/*.png
 !frontend/**/*.png
-db.sqlite3-journal
-.pytest_cache/
-.ruff_cache/
+**/db.sqlite3-journal
+**/.pytest_cache/
+**/.ruff_cache/
 
 # Прочее
 .DS_Store
@@ -42,4 +44,3 @@ db.sqlite3-journal
 .vscode/
 .claude/
 *.md
-.env.staging

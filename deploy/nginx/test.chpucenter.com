@@ -1,5 +1,5 @@
 # nginx тестового стенда: /etc/nginx/sites-available/test.chpucenter.com
-# Ставится рядом с прод-конфигом chpucenter.com и его не трогает (STAGING.md).
+# Ставится рядом с прод-конфигом chpucenter.com и его не трогает (docs/STAGING.md).
 #
 # Отличия от прода:
 #   * приложение на 127.0.0.1:8002, файлы из /srv/chpucenter-staging;

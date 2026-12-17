@@ -8,9 +8,11 @@ import ClientPicker from "../ClientPicker.jsx";
 import ExpenseKindFormModal from "../ExpenseKindFormModal.jsx";
 import Field, { focusFirstInvalid } from "../Field.jsx";
 import Modal from "../Modal.jsx";
+import OptionPicker from "../OptionPicker.jsx";
 import { useUI } from "../UIProvider.jsx";
 import Impact from "./Impact.jsx";
 import { Segmented, som, today } from "./common.jsx";
+import { sectionName, sectionOf, SECTIONS } from "./sections.js";
 
 // Человек говорит «на что» и «сколько». Тип операции (и куда она ляжет в трёх
 // отчётах) система берёт из статьи: оборудование — инвестиция, «Дивиденды» —
@@ -68,7 +70,7 @@ export default function OperationModal({ op, preset, kinds, threshold, readOnly:
   const [busy, setBusy] = useState(false);
   const [available, setAvailable] = useState(null);
   const [people, setPeople] = useState(null);
-  const [newKind, setNewKind] = useState(false);
+  const [newKind, setNewKind] = useState(null);      // {name} — заводим новую статью
   // Правка показывает всё, что записано; новому хватает статьи, суммы и счёта.
   const [more, setMore] = useState(!!op);
   const [picked, setPicked] = useState(!!(op || preset?.type));
@@ -112,8 +114,6 @@ export default function OperationModal({ op, preset, kinds, threshold, readOnly:
   const chips = incoming ? IN_TYPES.map((k) => `t:${k}`) : [...new Set([...frequent, ...options.map((k) => `k:${k.id}`)])].slice(0, 5);
 
   function pick(key, fresh) {
-    if (key === "__new") return setNewKind(true);
-    if (!key) { setPicked(false); return set({ type: "EXPENSE", kind: "" }); }
     const kind = key[0] === "k" ? fresh || kinds.find((k) => String(k.id) === key.slice(2)) : null;
     const before = recent.find((x) => articleOf(x) === key);
     setPicked(true);
@@ -230,23 +230,18 @@ export default function OperationModal({ op, preset, kinds, threshold, readOnly:
     </Field>
   );
 
-  const articleOptions = (
-    <>
-      <option value="">{t("fin3.chooseArticle")}</option>
-      {[["grpShop", options.filter((k) => k.role !== "CAPEX")], ["grpInvest", options.filter((k) => k.role === "CAPEX")]]
-        .filter(([, list]) => list.length).map(([g, list]) => (
-          <optgroup key={g} label={t(`fin3.${g}`)}>
-            {list.map((k) => <option key={k.id} value={`k:${k.id}`}>{k.name}</option>)}
-          </optgroup>
-        ))}
-      {!op && [["grpOwner", OWNER_TYPES], ["grpOther", OTHER_TYPES]].map(([g, list]) => (
-        <optgroup key={g} label={t(`fin3.${g}`)}>
-          {list.map((k) => <option key={k} value={`t:${k}`}>{t(`fin3.op.${k}`)}</option>)}
-        </optgroup>
-      ))}
-      {!readOnly && <option value="__new">{t("fin3.addArticle")}</option>}
-    </>
-  );
+  // Чаще вносимые — выше, остальные в порядке справочника.
+  const byUse = (list) => [...list].sort((x, y) => (counts[`k:${y.id}`] || 0) - (counts[`k:${x.id}`] || 0));
+  const kindOption = (k) => ({ value: `k:${k.id}`, label: k.name });
+  const articleGroups = [
+    ...SECTIONS.map(({ block }) => ({ label: sectionName(t, block), options: byUse(options.filter((k) => sectionOf(k) === block)).map(kindOption) })),
+    ...(op ? [] : [["grpOwner", OWNER_TYPES], ["grpOther", OTHER_TYPES]].map(([g, list]) => (
+      { label: t(`fin3.${g}`), options: list.map((k) => ({ value: `t:${k}`, label: t(`fin3.op.${k}`) })) }))),
+  ];
+  const creating = readOnly ? {} : {
+    onCreate: (name) => setNewKind({ name }),
+    createLabel: (name) => (name ? t("fin3.addArticleNamed", { name }) : t("fin3.addArticle")),
+  };
   const investorField = isInvestor && (
             <div className="full">
               <Field label={t("fin3.investor")} required error={err.participant}
@@ -319,12 +314,11 @@ export default function OperationModal({ op, preset, kinds, threshold, readOnly:
                 {chips.map((k) => (
                   <button key={k} type="button" aria-pressed={article === k} className={article === k ? "on" : ""} onClick={() => pick(k)}>{label(k)}</button>
                 ))}
-                {!incoming && <select aria-label={t("fin3.otherArticle")} aria-invalid={err.kind ? true : undefined} className={article && !chips.includes(article) ? "on" : ""}
-                  value={chips.includes(article) ? "" : article} onChange={(e) => e.target.value && pick(e.target.value)}>
-                  <option value="" hidden>{t("fin3.otherArticle")}</option>
-                  {articleOptions.props.children.slice(1)}
-                </select>}
               </div>
+              {!incoming && (
+                <OptionPicker className={`op-other${article && !chips.includes(article) ? " on" : ""}`} aria-label={t("fin3.otherArticle")} aria-invalid={err.kind ? true : undefined}
+                  value={chips.includes(article) ? "" : article} groups={articleGroups} placeholder={t("fin3.findArticle")} onChange={pick} {...creating} />
+              )}
               {err.kind && <p className="field-error" role="alert">{err.kind}</p>}
             </div>
             {investorField}
@@ -350,7 +344,7 @@ export default function OperationModal({ op, preset, kinds, threshold, readOnly:
           {op && isExpense && (
             <div className="full">
               <Field label={t("fin3.onWhat")} required error={err.kind}>
-                <select value={article} disabled={readOnly} onChange={(e) => pick(e.target.value)}>{articleOptions}</select>
+                <OptionPicker value={article} disabled={readOnly} groups={articleGroups} placeholder={t("fin3.chooseArticle")} onChange={pick} {...creating} />
               </Field>
             </div>
           )}
@@ -424,8 +418,9 @@ export default function OperationModal({ op, preset, kinds, threshold, readOnly:
       </Modal>
       {newKind && (
         <ExpenseKindFormModal
+          name={newKind.name}
           block={isInvest ? "INVESTMENT" : "VARIABLE"}
-          onClose={() => setNewKind(false)}
+          onClose={() => setNewKind(null)}
           onSaved={(k) => { onKindsChanged(); if (k?.id) pick(`k:${k.id}`, k); }}
         />
       )}

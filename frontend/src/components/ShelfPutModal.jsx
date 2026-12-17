@@ -14,6 +14,7 @@ import { apiError } from "../api/errors.js";
 import { parseNumber } from "../utils/pasteTable.js";
 import Field from "./Field.jsx";
 import Modal from "./Modal.jsx";
+import OptionPicker from "./OptionPicker.jsx";
 import { useUI } from "./UIProvider.jsx";
 
 const MEASURES = ["SQM", "METER", "PIECE"];
@@ -128,22 +129,14 @@ export default function ShelfPutModal({ receipt = null, onClose, onDone }) {
       {rows.map((row, i) => (
         <div className="shelf-put-row" key={i}>
           <Field label={t("shelf.colMaterial")} required>
-            <select
-              value={row.material}
-              onChange={(e) => update(i, { material: e.target.value, measure: measureOf(byId(e.target.value)) })}
-            >
-              <option value="">{t("shelf.chooseMaterial")}</option>
-              {orderMaterials.length > 0 && (
-                <optgroup label={t("shelf.orderMaterials")}>
-                  {orderMaterials.map((m) => <option key={`o${m.id}`} value={m.id}>{m.name}</option>)}
-                </optgroup>
-              )}
-              <optgroup label={orderMaterials.length ? t("shelf.otherMaterials") : t("shelf.colMaterial")}>
-                {materials.filter((m) => !known.has(m.id)).map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-              </optgroup>
-            </select>
+            <OptionPicker
+              value={row.material} placeholder={t("shelf.chooseMaterial")}
+              onChange={(id) => update(i, { material: String(id), measure: measureOf(byId(String(id))) })}
+              groups={[
+                { label: t("shelf.orderMaterials"), options: orderMaterials.map((m) => ({ value: m.id, label: m.name })) },
+                { label: orderMaterials.length ? t("shelf.otherMaterials") : "", options: materials.filter((m) => !known.has(m.id)).map((m) => ({ value: m.id, label: m.name })) },
+              ]}
+            />
           </Field>
           <div className="field">
             <label>{t("shelf.measure")}</label>

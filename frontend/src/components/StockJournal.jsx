@@ -17,6 +17,7 @@ import api from "../api/api.js";
 import { apiError } from "../api/errors.js";
 import { useAuth } from "../auth/AuthContext.jsx";
 import { downloadFile } from "../utils/download.js";
+import OptionPicker from "./OptionPicker.jsx";
 import DataTable from "./DataTable.jsx";
 import MonthPicker from "./MonthPicker.jsx";
 import Field from "./Field.jsx";
@@ -164,12 +165,8 @@ export default function StockJournal({ materialId = "" }) {
           </select>
         </Field>
         <Field style={{ margin: 0 }} label={t("checkout.material")}>
-          <select value={material} onChange={(e) => filter(setMaterial)(e.target.value)}>
-            <option value="">{t("journal.allMaterials")}</option>
-            {materials.map((m) => (
-              <option key={m.id} value={m.id}>{m.name}</option>
-            ))}
-          </select>
+          <OptionPicker value={material} onChange={(id) => filter(setMaterial)(String(id))} emptyLabel={t("journal.allMaterials")}
+            options={materials.map((m) => ({ value: m.id, label: m.name }))} />
         </Field>
         <MonthPicker value={period} onChange={filter(setPeriod)} />
         {/* Выгрузка журнала в Excel — с теми же фильтрами (XL-06). */}

@@ -14,8 +14,7 @@ import { useUI } from "../UIProvider.jsx";
 import Investors from "./Investors.jsx";
 import TaxSettings, { pct, rateAt, useTaxRates } from "./TaxSettings.jsx";
 import { monthCode, som, today } from "./common.jsx";
-
-const BLOCKS = [["MATERIALS", "blockMaterials"], ["FIXED", "blockFixed"], ["VARIABLE", "blockVariable"], ["INVESTMENT", "blockInvestment"], ["BELOW", "blockBelow"]];
+import { isOperating, sectionName, sectionOf, SECTIONS } from "./sections.js";
 
 // Строка настроек: название и что стоит сейчас; содержимое — по нажатию.
 function SetRow({ title, value, open, children }) {
@@ -53,22 +52,36 @@ export default function SettingsTab({ settings, onSettings, lock, onLock, kinds,
       })
       .catch((e) => toast(apiError(e, t("common.error")), "error"));
   }
-  const known = BLOCKS.map(([b]) => b);
+  function move(kind, block) {
+    api.patch(`/finance/expense-kinds/${kind.id}/`, { block })
+      .then(() => { onKinds(); onChanged(); toast(t("fin3.section.moved", { name: kind.name, section: sectionName(t, block) })); })
+      .catch((e) => toast(apiError(e, t("common.error")), "error"));
+  }
 
   return (
     <div className="set-list">
       <SetRow title={t("fin3.articles")} value={kinds.filter((k) => !k.is_archived).length}>
           <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("fin3.articlesHint")}</p>
-          {BLOCKS.map(([block, label]) => {
-            const mine = kinds.filter((k) => (k.block === block || (block === "BELOW" && !known.includes(k.block))) && !k.is_archived);
+          {SECTIONS.map(({ block }) => {
+            const mine = kinds.filter((k) => sectionOf(k) === block && !k.is_archived);
             if (!mine.length && block === "BELOW") return null;
             return (
               <details key={block} className="fin-kinds">
-                <summary>{t(`finance.${label}`)} — {mine.length}</summary>
+                <summary>{sectionName(t, block)} — {mine.length}</summary>
+                <p className="muted" style={{ fontSize: 13, margin: "4px 0" }}>{t(`fin3.section.${block}.hint`)}</p>
                 {mine.map((k) => (
-                  <button key={k.id} type="button" className="ghost kind-row" onClick={() => setOpenKind(k)}>
-                    <span className="k">{k.name}</span><Icon name="chevron-right" size={14} />
-                  </button>
+                  <div key={k.id} className="kind-line">
+                    <button type="button" className="ghost kind-row" onClick={() => setOpenKind(k)}>
+                      <span className="k">{k.name}</span><Icon name="chevron-right" size={14} />
+                    </button>
+                    {/* Свою статью переносят между операционными разделами сразу отсюда;
+                        в «Оборудование» — через её карточку: это меняет прибыль. */}
+                    {!readOnly && !k.is_builtin && isOperating(block) && (
+                      <select aria-label={t("fin3.section.move", { name: k.name })} value={block} onChange={(e) => move(k, e.target.value)}>
+                        {SECTIONS.filter((s) => s.operating).map((s) => <option key={s.block} value={s.block}>{sectionName(t, s.block, { short: true })}</option>)}
+                      </select>
+                    )}
+                  </div>
                 ))}
                 {!readOnly && block !== "BELOW" && (
                   <button type="button" className="ghost" style={{ color: "var(--accent-ink)", fontWeight: 600 }} onClick={() => setEditKind({ block })}>
@@ -78,7 +91,6 @@ export default function SettingsTab({ settings, onSettings, lock, onLock, kinds,
               </details>
             );
           })}
-        
       </SetRow>
       <SetRow title={t("recurring.title")}><RecurringExpenses kinds={kinds} readOnly={readOnly} onChanged={onChanged} /></SetRow>
       <SetRow title={t("investors.title")}><Investors readOnly={readOnly} reloadKey={revision} onOpen={onOpenInvestor} /></SetRow>

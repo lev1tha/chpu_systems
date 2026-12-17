@@ -1242,7 +1242,7 @@
     "editTitle": "Expense type settings",
     "name": "Name",
     "namePh": "e.g. Advertising, Taxes, Machine repair",
-    "block": "Which block to show it in",
+    "block": "What kind of expense is it",
     "builtinHint": "Built-in type: name and order can change, the block cannot.",
     "needName": "Enter a name",
     "created": "Expense type added",
@@ -1882,7 +1882,9 @@
     "nothing": "No one found",
     "more": "Showing the first {{shown}} of {{total}} — refine the search",
     "debtMark": "debt {{sum}}",
-    "creditMark": "advance {{sum}}"
+    "creditMark": "advance {{sum}}",
+    "type": "Start typing a name",
+    "none": "Nothing found"
   },
   "boundary": {
     "title": "Something went wrong",
@@ -2773,8 +2775,6 @@
       "DIVIDEND": "to whom, for what period"
     },
     "moneyFrom": "Where from",
-    "grpShop": "Shop expenses",
-    "grpInvest": "Equipment and premises",
     "grpOwner": "To the owner",
     "grpOther": "Loans and investors",
     "asWithdrawal": "Record as a withdrawal",
@@ -2998,7 +2998,11 @@
       "cash_flow_investing": "Invested in assets (deducted)",
       "cash_operating_client_advances": "Client advances (not revenue yet)",
       "cash_operating_expenses": "Shop expenses (P&L categories)",
-      "cash_financing_dividends_in": "Dividends received"
+      "cash_financing_dividends_in": "Dividends received",
+      "pnl_opex_FIXED": "Fixed expenses",
+      "pnl_opex_VARIABLE": "Variable expenses",
+      "pnl_opex_MATERIALS": "Materials (transport and other)",
+      "pnl_opex_INVESTMENT": "Purchases below the capitalisation threshold"
     },
     "bridge": {
       "net_profit": "Net profit",
@@ -3048,7 +3052,34 @@
     "f_outside": "transfers and balance entries",
     "f_closing": "closing balance",
     "investNote": "Investments are shown as a plus: the money became equipment, and the Equipment line of the balance sheet grew by the same amount.",
-    "investDeducted": "became an asset on the balance sheet; deducted from net cash flow"
+    "investDeducted": "became an asset on the balance sheet; deducted from net cash flow",
+    "findArticle": "Other: find a category",
+    "addArticleNamed": "+ new category “{{name}}”",
+    "section": {
+      "operating": "Operating · {{name}}",
+      "move": "Section of “{{name}}”",
+      "moved": "“{{name}}” is now in “{{section}}”",
+      "FIXED": {
+        "name": "Fixed",
+        "hint": "Paid every month: rent, internet, security, salaries."
+      },
+      "VARIABLE": {
+        "name": "Variable",
+        "hint": "As the work goes: business trips, fuel, advertising, machine repair."
+      },
+      "MATERIALS": {
+        "name": "Materials",
+        "hint": "Transport, loaders and other costs around materials. Purchases themselves are counted from receipts of goods."
+      },
+      "BELOW": {
+        "name": "Interest and taxes",
+        "hint": "Shown below operating profit."
+      },
+      "INVESTMENT": {
+        "name": "Investments · equipment and workshop",
+        "hint": "Lasts for years: a machine, workshop renovation. Reduces profit in parts, through depreciation."
+      }
+    }
   },
   "cargo": {
     "fillInvestor": "Choose the investor and enter the amount, or press “Only mine”.",

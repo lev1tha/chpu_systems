@@ -10,6 +10,7 @@ import Field, { focusFirstInvalid } from "../Field.jsx";
 import { Segmented } from "../finance/common.jsx";
 import Icon from "../Icon.jsx";
 import Modal from "../Modal.jsx";
+import OptionPicker from "../OptionPicker.jsx";
 import RefSelect from "../RefSelect.jsx";
 import { useUI } from "../UIProvider.jsx";
 import CargoFields, { cargoPayload, emptyCargo } from "./CargoFields.jsx";
@@ -402,15 +403,13 @@ export default function SupplyForm({ mode = "supply", invoice = null, material =
               return (
                 <div className="sup-item" key={i}>
                   <div className="sup-line">
-                    <select
+                    <OptionPicker
                       aria-label={`${t("checkout.material")} ${i + 1}`}
                       aria-invalid={problem && !l.material ? true : undefined}
-                      value={l.material}
-                      onChange={(e) => pickMaterial(i, e.target.value)}
-                    >
-                      <option value="">{t("supplies.pickMaterial")}</option>
-                      {materials.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                    </select>
+                      value={l.material} placeholder={t("supplies.pickMaterial")}
+                      options={materials.map((x) => ({ value: x.id, label: x.name }))}
+                      onChange={(id) => pickMaterial(i, String(id))}
+                    />
                     <label className="stake-unit">
                       <input
                         type="number" step="any" inputMode="decimal" placeholder="0"

@@ -33,6 +33,7 @@ const Shelf = lazy(() => import("./components/Shelf.jsx"));
 
 const Approvals = lazy(() => import("./pages/Approvals.jsx"));
 const InvestorGoods = lazy(() => import("./pages/InvestorGoods.jsx"));
+const Guide = lazy(() => import("./pages/Guide.jsx"));
 
 const ADMIN_NAV = [
   {
@@ -56,6 +57,7 @@ const ADMIN_NAV = [
       { to: "/admin/staff", label: "nav.staff", icon: "user" },
       // Переезд из Excel (волна 2): долги и авансы клиентов на дату переезда.
       { to: "/admin/opening-balances", label: "nav.openingBalances", icon: "inbox" },
+      { to: "/admin/guide", label: "nav.guide", icon: "info" },
     ],
   },
 ];
@@ -68,6 +70,7 @@ const STORE_NAV = [
       { to: "/app/clients", label: "nav.clients", icon: "users" },
       { to: "/app", label: "nav.warehouse", end: true, icon: "package" },
       { to: "/app/approvals", label: "nav.approvals", icon: "clipboard", approvals: true },
+      { to: "/app/guide", label: "nav.guide", icon: "info" },
     ],
   },
 ];
@@ -86,6 +89,7 @@ const ACCOUNTANT_NAV = [
       { to: "/acc/payroll", label: "nav.payroll", icon: "users" },
       { to: "/acc/dashboard", label: "nav.dashboard", icon: "dashboard" },
       { to: "/acc/shelf", label: "nav.shelf", icon: "archive" },
+      { to: "/acc/guide", label: "nav.guide", icon: "info" },
     ],
   },
 ];
@@ -97,6 +101,7 @@ const INVESTOR_NAV = [
       { to: "/inv", label: "nav.approvals", end: true, icon: "clipboard", approvals: true },
       { to: "/inv/goods", label: "nav.goods", icon: "package" },
       { to: "/inv/finance", label: "nav.finance", icon: "wallet" },
+      { to: "/inv/guide", label: "nav.guide", icon: "info" },
     ],
   },
 ];
@@ -177,6 +182,7 @@ export default function App() {
         />
         <Route path="/admin/approvals" element={<Approvals />} />
         <Route path="/admin/staff" element={<Staff />} />
+        <Route path="/admin/guide" element={<Guide />} />
         <Route path="/admin/opening-balances" element={<OpeningBalances />} />
         <Route path="/admin/expenses" element={<Navigate to="/admin/finance" replace />} />
       </Route>
@@ -196,6 +202,7 @@ export default function App() {
         <Route path="/app/supplies" element={<Navigate to="/app?tab=supplies" replace />} />
         <Route path="/app/shelf" element={<Navigate to="/app?tab=shelf" replace />} />
         <Route path="/app/approvals" element={<Approvals />} />
+        <Route path="/app/guide" element={<Guide />} />
       </Route>
 
       {/* Инвестор */}
@@ -203,6 +210,7 @@ export default function App() {
         <Route path="/inv" element={<Approvals />} />
         <Route path="/inv/goods" element={<InvestorGoods />} />
         <Route path="/inv/finance" element={<Finance />} />
+        <Route path="/inv/guide" element={<Guide />} />
       </Route>
 
       {/* Бухгалтер — отдельный раздел, всё только на просмотр */}
@@ -216,6 +224,7 @@ export default function App() {
         <Route path="/acc" element={<Receipts />} />
         <Route path="/acc/clients" element={<Clients />} />
         <Route path="/acc/shelf" element={<Shelf />} />
+        <Route path="/acc/guide" element={<Guide />} />
         <Route
           path="/acc/finance"
           element={

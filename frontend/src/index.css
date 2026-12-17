@@ -3662,3 +3662,29 @@ button.drill-row:hover { background: var(--canvas); }
 .who-paid strong { font-size: 18px; white-space: nowrap; }
 .who-paid em { font-style: normal; text-align: right; color: var(--accent-ink); font-weight: 600; }
 .sup-need { border-color: var(--danger-ink); }
+
+/* «Инструкция»: темы раскрываются, рядом с шагами — снимок экрана. */
+.guide-list { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.guide-list > .card { margin: 0; }
+.guide-topic > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.guide-topic > summary::-webkit-details-marker { display: none; }
+.guide-topic > summary::after { content: ""; flex: none; width: 9px; height: 9px; margin-right: 4px; border: solid var(--ink-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.guide-topic[open] > summary::after { transform: rotate(-135deg); }
+.guide-topic h2 { margin: 0; font-size: 17px; }
+.guide-topic ol { margin: 14px 0; padding-left: 1.4em; max-width: 62ch; line-height: 1.55; }
+.guide-topic li { margin-bottom: 8px; }
+.guide-topic li::marker { color: var(--accent-ink); font-weight: 600; }
+.guide-topic .fin-info { margin: 0 0 14px; max-width: 62ch; }
+.guide-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 460px); gap: 28px; align-items: start; }
+.guide-shots { display: grid; gap: 12px; margin-top: 14px; }
+.guide-shots a { display: block; border: 1px solid var(--hairline); border-radius: var(--r-md); overflow: hidden; background: #fff; }
+.guide-shots img { display: block; width: 100%; height: auto; }
+.guide-open { font-weight: 600; color: var(--accent-ink); }
+.guide-terms > div { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 4px 24px; padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+.guide-terms > div:last-child { border-bottom: 0; }
+.guide-terms dt { font-weight: 600; }
+.guide-terms dd { margin: 0; max-width: 72ch; line-height: 1.5; }
+@media (max-width: 900px) {
+  .guide-body, .guide-terms > div { grid-template-columns: minmax(0, 1fr); }
+  .guide-body { gap: 4px; }
+}

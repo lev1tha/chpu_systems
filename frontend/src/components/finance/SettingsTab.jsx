@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import api from "../../api/api.js";
 import { apiError } from "../../api/errors.js";
 import { formatDate } from "../../utils/format.js";
-import AssetTaxSettings from "../AssetTaxSettings.jsx";
+import AssetPayrollSettings from "../AssetPayrollSettings.jsx";
 import ExpenseKindFormModal from "../ExpenseKindFormModal.jsx";
 import ExpenseKindModal from "../ExpenseKindModal.jsx";
 import Field from "../Field.jsx";
@@ -12,14 +12,15 @@ import Icon from "../Icon.jsx";
 import RecurringExpenses from "../RecurringExpenses.jsx";
 import { useUI } from "../UIProvider.jsx";
 import Investors from "./Investors.jsx";
-import { som, today } from "./common.jsx";
+import TaxSettings, { pct, rateAt, useTaxRates } from "./TaxSettings.jsx";
+import { monthCode, som, today } from "./common.jsx";
 
 const BLOCKS = [["MATERIALS", "blockMaterials"], ["FIXED", "blockFixed"], ["VARIABLE", "blockVariable"], ["INVESTMENT", "blockInvestment"], ["BELOW", "blockBelow"]];
 
 // Строка настроек: название и что стоит сейчас; содержимое — по нажатию.
-function SetRow({ title, value, children }) {
+function SetRow({ title, value, open, children }) {
   return (
-    <details className="set-row">
+    <details className="set-row" open={open}>
       <summary><span>{title}</span>{value != null && <span className="muted">{value}</span>}</summary>
       <div className="set-body">{children}</div>
     </details>
@@ -27,9 +28,11 @@ function SetRow({ title, value, children }) {
 }
 
 // То, что трогают редко: статьи, закрытие периода, налог, карго, инвесторы.
-export default function SettingsTab({ settings, onSettings, lock, onLock, kinds, period, readOnly, revision, onOpenInvestor, onKinds, onChanged }) {
+export default function SettingsTab({ settings, onSettings, lock, onLock, kinds, period, readOnly, revision, onOpenInvestor, onKinds, onChanged, openRow }) {
   const { t } = useTranslation();
   const { toast } = useUI();
+  const [rates, loadRates] = useTaxRates(revision);
+  const taxNow = rateAt(rates, monthCode()).now;
   const [draft, setDraft] = useState(lock.closed_through || "");
   const [openKind, setOpenKind] = useState(null);
   const [editKind, setEditKind] = useState(null);
@@ -98,7 +101,10 @@ export default function SettingsTab({ settings, onSettings, lock, onLock, kinds,
             )}
           
       </SetRow>
-      <SetRow title={t("assetTax.title")}><AssetTaxSettings settings={settings} readOnly={readOnly} onSettings={onSettings} onChanged={onChanged} /></SetRow>
+      <SetRow title={t("taxRates.title")} value={taxNow ? pct(taxNow.rate) : rates ? "—" : null} open={openRow === "tax"}>
+        <TaxSettings rates={rates} onReload={loadRates} revision={revision} readOnly={readOnly} onChanged={onChanged} />
+      </SetRow>
+      <SetRow title={t("assetTax.title")}><AssetPayrollSettings settings={settings} readOnly={readOnly} onSettings={onSettings} onChanged={onChanged} /></SetRow>
       <SetRow title={t("fin3.cargoDefault")} value={t(`cargo.basis_${settings.cargo_basis}`)}>
             <Field style={{ margin: 0, maxWidth: 280 }} label={t("cargo.basis")} hint={t("fin3.cargoDefaultHint")}>
               <select value={settings.cargo_basis} disabled={readOnly} onChange={(e) => save("cargo_basis", e.target.value)}>

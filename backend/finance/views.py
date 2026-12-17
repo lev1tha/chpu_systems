@@ -528,32 +528,55 @@ class TaxRateViewSet(viewsets.ModelViewSet):
 
     WHAT = "Менять ставку налога с закрытого месяца"
 
+    # Текст журнала — он же то, что читает инвестор, соглашаясь (D-240): сначала
+    # «было → стало», потом с какого месяца.
+    @staticmethod
+    def _percent(value) -> str:
+        return f"{auditing.percent(value)} %"
+
     def perform_create(self, serializer):
-        ensure_month_open(serializer.validated_data["valid_from"], self.WHAT)
+        month = serializer.validated_data["valid_from"]
+        ensure_month_open(month, self.WHAT)
+        was, was_basis = TaxRate.rate_for(month), TaxRate.basis_for(month)
         rate = serializer.save(created_by=self.request.user)
+        basis = rate.get_basis_display()
+        if was and rate.basis != was_basis:
+            basis = f"{TaxRate.Basis(was_basis).label} → {basis}"
         auditing.record(
             self.request.user,
-            f"Ставка налога: {rate.rate} % с {rate.valid_from:%m.%Y}, основа — {rate.get_basis_display().lower()}",
+            f"Ставка налога с {rate.valid_from:%m.%Y}: {self._percent(was)} → {self._percent(rate.rate)}, "
+            f"основа — {basis.lower()}",
             "tax",
         )
 
-    TAX_LABELS = {"rate": "ставка, %", "basis": "основа", "valid_from": "с месяца", "note": "примечание"}
+    TAX_LABELS = {"basis": "основа", "valid_from": "с месяца", "note": "примечание"}
 
     def perform_update(self, serializer):
         ensure_month_open(serializer.instance.valid_from, self.WHAT)
         ensure_month_open(serializer.validated_data.get("valid_from"), self.WHAT)
-        before = auditing.snapshot(serializer.instance, self.TAX_LABELS)
+
+        def look(obj):
+            return {**auditing.snapshot(obj, self.TAX_LABELS), "basis": obj.get_basis_display().lower()}
+
+        was, before = serializer.instance.rate, look(serializer.instance)
         rate = serializer.save()
-        diff = auditing.changes(before, auditing.snapshot(rate, self.TAX_LABELS), self.TAX_LABELS)
+        parts = [f"{self._percent(was)} → {self._percent(rate.rate)}"] if was != rate.rate else []
+        diff = auditing.changes(before, look(rate), self.TAX_LABELS)
         auditing.record(
             self.request.user,
-            f"Налог (запись с {rate.valid_from:%m.%Y}) изменён: {diff or 'без изменений'}", "tax",
+            f"Ставка налога с {rate.valid_from:%m.%Y} исправлена: {'; '.join(parts + [diff] * bool(diff)) or 'без изменений'}",
+            "tax",
         )
 
     def perform_destroy(self, instance):
         ensure_month_open(instance.valid_from, self.WHAT)
-        auditing.record(self.request.user, f"Ставка налога удалена: {instance}", "tax")
+        month, was = instance.valid_from, instance.rate
         instance.delete()
+        auditing.record(
+            self.request.user,
+            f"Ставка налога с {month:%m.%Y} удалена: {self._percent(was)} → {self._percent(TaxRate.rate_for(month))}",
+            "tax",
+        )
 
 
 class FinanceSettingsView(APIView):

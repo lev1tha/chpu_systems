@@ -29,6 +29,11 @@ def fmt(value) -> str:
     return str(value)
 
 
+def percent(value) -> str:
+    """Ставка без хвостовых нулей и с запятой: 4.00 → «4», 0.50 → «0,5»."""
+    return format(Decimal(value).normalize(), "f").replace(".", ",")
+
+
 def changes(before: dict, after: dict, labels: dict) -> str:
     """«сумма 100 → 120; дата 05.10.2026 → 07.10.2026» — только то, что изменилось."""
     parts = []

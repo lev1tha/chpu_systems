@@ -421,7 +421,7 @@ def tax_label(rates, bases=None) -> str:
     rates = {r for r in rates if r}
     cash = bool(bases) and set(bases) == {TaxRate.Basis.CASH}
     if len(rates) == 1:
-        rate = format(rates.pop().normalize(), "f")
+        rate = format(rates.pop().normalize(), "f").replace(".", ",")      # «0,5 %»
         line = chart.PNL_LINES[chart.TAX_CASH if cash else chart.TAX]
         return line.format(rate=rate)
     return "Налог с полученных денег" if cash else "Налог с выручки"

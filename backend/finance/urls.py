@@ -38,6 +38,7 @@ from .v3_views import (
     DrillView,
     HomeView,
     OperationsView,
+    SalesPulseView,
     ParticipantViewSet,
     StatementView,
 )
@@ -57,6 +58,7 @@ urlpatterns = [
     path("report/", FinanceReportView.as_view(), name="finance-report"),
     path("material-report/", MaterialReportView.as_view(), name="finance-material-report"),
     # Финансы v3: «Главное», формы за период, детализация, журнал операций.
+    path("sales-pulse/", SalesPulseView.as_view(), name="finance-sales-pulse"),
     path("home/", HomeView.as_view(), name="finance-home"),
     path("statement/", StatementView.as_view(), name="finance-statement"),
     path("bills/", BillsView.as_view(), name="finance-bills"),

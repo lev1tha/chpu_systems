@@ -147,7 +147,6 @@ function UsersTab() {
 
   return (
     <>
-      <p className="muted" style={{ fontSize: 13, marginTop: 0, maxWidth: "70ch" }}>{t("staff.usersHint")}</p>
       <div className="row" style={{ margin: "8px 0 12px" }}>
         <button onClick={startNew}>+ {t("staff.addUser")}</button>
       </div>
@@ -189,7 +188,6 @@ function UsersTab() {
                 onChange={(e) => setEditing({ ...editing, password: e.target.value })} />
             </Field>
           )}
-          <p className="muted" style={{ fontSize: 12 }}>{t(`staff.roleHint_${editing.role}`)}</p>
         </Modal>
       )}
 
@@ -204,7 +202,6 @@ function UsersTab() {
             </>
           }
         >
-          <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("staff.passwordNote")}</p>
           <Field label={t("staff.newPassword")} required error={errors.password} hint={t("staff.passwordHint")}>
             <input type="password" autoFocus autoComplete="new-password" value={passwordFor.password}
               onChange={(e) => setPasswordFor({ ...passwordFor, password: e.target.value })} />
@@ -314,7 +311,6 @@ function EmployeesTab() {
 
   return (
     <>
-      <p className="muted" style={{ fontSize: 13, marginTop: 0, maxWidth: "70ch" }}>{t("staff.employeesHint")}</p>
       <div className="row" style={{ margin: "8px 0 12px", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <button onClick={startNew}>+ {t("staff.addEmployee")}</button>
         <Link to="/admin/payroll" className="btn-link">{t("staff.toPayroll")} <Icon name="arrow-right" size={16} /></Link>
@@ -341,7 +337,7 @@ function EmployeesTab() {
               <input value={editing.position || ""} placeholder={t("staff.positionPh")}
                 onChange={(e) => setEditing({ ...editing, position: e.target.value })} />
             </Field>
-            <Field className="grow" label={t("staff.machine")} hint={t("staff.machineHint")}>
+            <Field className="grow" label={t("staff.machine")}>
               <select value={editing.default_machine || ""}
                 onChange={(e) => setEditing({ ...editing, default_machine: e.target.value })}>
                 <option value="">{t("staff.noMachine")}</option>
@@ -349,7 +345,7 @@ function EmployeesTab() {
               </select>
             </Field>
           </div>
-          <Field label={t("staff.account")} hint={t("staff.accountHint")}>
+          <Field label={t("staff.account")}>
             <select value={editing.user || ""} onChange={(e) => setEditing({ ...editing, user: e.target.value })}>
               <option value="">{t("staff.noAccount")}</option>
               {freeUsers.map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}

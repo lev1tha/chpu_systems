@@ -164,8 +164,6 @@ export default function BulkPayModal({ client, orders: initialOrders, onClose, o
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("clients.bulkPayHint")}</p>
-
       {debtors.length === 0 ? (
         <p className="muted">{t("clients.noDebtOrders")}</p>
       ) : (
@@ -231,7 +229,6 @@ export default function BulkPayModal({ client, orders: initialOrders, onClose, o
               placeholder={som(chosenDebt)}
               autoFocus
             />
-              <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>{t("clients.bulkPayAmountHint")}</p>
               </>
             )}
           </Field>
@@ -264,7 +261,6 @@ export default function BulkPayModal({ client, orders: initialOrders, onClose, o
                   остаток просто показывался числом и нигде не сохранялся. */}
               {t("checkout.change")}:{" "}
               <strong style={{ color: "var(--accent-ink)" }}>{formatMoneyExact(change)}</strong>
-              <div style={{ fontSize: 12 }}>{t("checkout.changeHint")}</div>
             </div>
           )}
         </>

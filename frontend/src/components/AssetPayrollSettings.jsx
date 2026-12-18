@@ -30,12 +30,10 @@ export default function AssetPayrollSettings({ settings, readOnly, onSettings, o
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>{t("assetTax.title")}</h3>
-      <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("assetTax.hint")}</p>
 
       <div className="crow">
         <span className="k">
           {t("assetTax.threshold")}
-          <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>{t("assetTax.thresholdHint")}</div>
         </span>
         {readOnly ? (
           <strong>{som(settings.capitalization_threshold)}</strong>
@@ -54,7 +52,6 @@ export default function AssetPayrollSettings({ settings, readOnly, onSettings, o
       <div className="crow">
         <span className="k">
           {t("assetTax.leaseUntil")}
-          <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>{t("assetTax.leaseUntilHint")}</div>
         </span>
         {readOnly ? (
           <strong>{settings.lease_until || t("assetTax.notSet")}</strong>
@@ -72,7 +69,6 @@ export default function AssetPayrollSettings({ settings, readOnly, onSettings, o
       <div className="crow">
         <span className="k">
           {t("payrollSettings.prevDay")}
-          <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>{t("payrollSettings.prevDayHint")}</div>
         </span>
         {readOnly ? (
           <strong>{settings.payroll_prev_month_until_day ?? 31}</strong>
@@ -89,7 +85,6 @@ export default function AssetPayrollSettings({ settings, readOnly, onSettings, o
       <div className="crow">
         <span className="k">
           {t("payrollSettings.shareInMargin")}
-          <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>{t("payrollSettings.shareInMarginHint")}</div>
         </span>
         {readOnly ? (
           <strong>{settings.master_share_in_margin ? t("payrollSettings.yes") : t("payrollSettings.no")}</strong>

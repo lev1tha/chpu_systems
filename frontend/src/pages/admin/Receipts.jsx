@@ -7,8 +7,8 @@ import { apiError } from "../../api/errors.js";
 import { useAuth } from "../../auth/AuthContext.jsx";
 import AddToOrderModal from "../../components/AddToOrderModal.jsx";
 import AuditJournal from "../../components/AuditJournal.jsx";
+import BulkPayModal from "../../components/BulkPayModal.jsx";
 import ClientPicker from "../../components/ClientPicker.jsx";
-import DataTable from "../../components/DataTable.jsx";
 import EditReceiptModal from "../../components/EditReceiptModal.jsx";
 import RefundModal from "../../components/RefundModal.jsx";
 import GiveChangeModal from "../../components/GiveChangeModal.jsx";
@@ -46,6 +46,16 @@ function ReceiptsTab() {
   // Фильтр по клиенту и по датам ЕГО заказов: «покажи всё, что Тахир заказывал
   // в июле» — через поиск по строке это не спрашивается, поиск ищет одно слово.
   const [client, setClient] = useState("");
+  const [clientLabel, setClientLabel] = useState(null);
+  const [menuFor, setMenuFor] = useState(null);
+  // Вид списка: «по клиентам» (по умолчанию, 2026-12-18) или «списком».
+  const [view, setView] = useState(() => {
+    try { return localStorage.getItem("receipts-view") || "people"; } catch { return "people"; }
+  });
+  const [groups, setGroups] = useState([]);
+  // Раскрытые люди: ключ (id клиента или «none») → его чеки (null — грузятся).
+  const [openPeople, setOpenPeople] = useState({});
+  const [payingPerson, setPayingPerson] = useState(null);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   // «Кому мы должны отдать сдачу» — рабочий список кассира.
@@ -72,13 +82,27 @@ function ReceiptsTab() {
   // фильтра или сортировки возвращает на первую страницу.
   const nextList = useLatest();
   const nextStats = useLatest();
-  const filterKey = JSON.stringify([method, pstatus, search, client, dateFrom, dateTo, onlyChange, sort]);
+  const filterKey = JSON.stringify([method, pstatus, search, client, dateFrom, dateTo, onlyChange, sort, view]);
   const [page, setPage] = usePage(filterKey);
 
   function resetFilters() {
     setMethod(""); setPstatus(""); setSearch("");
-    setClient(""); setDateFrom(""); setDateTo(""); setOnlyChange(false);
+    setClient(""); setClientLabel(null); setDateFrom(""); setDateTo(""); setOnlyChange(false);
   }
+
+  useEffect(() => {
+    try { localStorage.setItem("receipts-view", view); } catch { /* не сохранилось — не страшно */ }
+  }, [view]);
+
+  // Меню «Ещё» закрывается щелчком мимо и клавишей Esc.
+  useEffect(() => {
+    if (menuFor == null) return undefined;
+    const close = () => setMenuFor(null);
+    const onKey = (e) => e.key === "Escape" && close();
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("click", close); document.removeEventListener("keydown", onKey); };
+  }, [menuFor]);
 
   function orderingParam() {
     // Вторичная сортировка по дате (кроме случая, когда уже сортируем по дате).
@@ -110,9 +134,60 @@ function ReceiptsTab() {
     );
   }
 
+  const PEOPLE_SORT = { _debt: "debt", created_at: "last", total_price: "total" };
+  const personKey = (g) => (g.client == null ? "none" : String(g.client));
+
+  function loadPerson(key) {
+    setOpenPeople((o) => ({ ...o, [key]: o[key] || null }));
+    api
+      .get("/sales/receipts/", {
+        params: {
+          ...listParams(),
+          ...(key === "none" ? { no_client: "1" } : { client: key }),
+          ordering: "-created_at",
+          page_size: 100,
+        },
+      })
+      .then((r) => setOpenPeople((o) => (key in o ? { ...o, [key]: r.data.results } : o)))
+      .catch((e) => {
+        if (!isCanceled(e)) toast(apiError(e, t("common.loadFailed")), "error");
+      });
+  }
+
+  function togglePerson(key) {
+    if (key in openPeople) {
+      setOpenPeople((o) => {
+        const next = { ...o };
+        delete next[key];
+        return next;
+      });
+    } else loadPerson(key);
+  }
+
   function load() {
     const params = listParams();
-    api
+    if (view === "people") {
+      api
+        .get("/sales/receipts/by-client/", {
+          params: { ...params, sort: PEOPLE_SORT[sort.key] || "debt", ...(page > 1 ? { page } : {}) },
+          signal: nextList(),
+        })
+        .then((r) => {
+          setGroups(r.data.results);
+          setCount(r.data.count ?? r.data.results.length);
+          setListError(false);
+          // Раскрытых людей обновляем вместе со списком: после оплаты или
+          // «→ Готово» их чеки должны показать новое состояние.
+          Object.keys(openPeople).forEach(loadPerson);
+        })
+        .catch((e) => {
+          if (isCanceled(e)) return;
+          if (e.response?.status === 404 && page > 1) return setPage(1);
+          setListError(true);
+          toast(apiError(e, t("common.loadFailed")), "error");
+        });
+    }
+    if (view === "list") api
       .get("/sales/receipts/", {
         params: { ...params, ordering: orderingParam(), ...(page > 1 ? { page } : {}) },
         signal: nextList(),
@@ -218,291 +293,322 @@ function ReceiptsTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterKey, page]);
 
-  // Таблица уложена в десять колонок, чтобы влезать в обычный монитор:
-  // раньше их было четырнадцать (1650px при 1440 у заказчика), и действия по
-  // чеку — печать, правка, возврат — жили за правым краем, куда никто не
-  // крутил. Что переехало: «кто оформил» — под клиента, способ оплаты — под
-  // статус, себестоимость — под маржу, сдача — в колонку долга (они не бывают
-  // одновременно), печать — к остальным действиям.
-  const columns = [
-    {
-      key: "order_number",
-      label: t("receipts.number"),
-      sortKey: "order_number",
-      render: (r) => (
-        <>
-          <strong>№{r.order_number ?? "—"}</strong>
-          {r.is_warranty && (
-            <div style={{ marginTop: 3 }}>
-              <WarrantyBadge />
+  // Чеки — карточками, а не таблицей в десять колонок (2026-12-18, просьба
+  // владельца: «удобнее смотреть и искать человека»). Слева — кто: имя,
+  // телефон, инициалы; нажатие на имя оставляет в списке только его заказы.
+  // Частые действия видны сразу, редкие — в «Ещё».
+  const initials = (name) =>
+    (name || "?").replace(/ОсОО|ОСОО|ИП|[«»"]/g, "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+  const whatSold = (r) => {
+    const names = [...new Set((r.items || []).map((i) => i.material_name || i.service_name).filter(Boolean))];
+    return names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
+  };
+  const pickClient = (r, e) => {
+    e.stopPropagation();
+    if (!r.client) return;
+    setClient(String(r.client));
+    setClientLabel({ name: r.client_name, phone: r.client_phone });
+  };
+
+  function moreMenu(r) {
+    const items = [];
+    if (!readOnly) items.push({ key: "repeat", icon: "undo", label: t("receipts.repeat"), run: () => navigate(`/admin?repeat=${r.id}`) });
+    if (isAdmin) {
+      items.push({ key: "edit", icon: "pencil", label: t("receipts.edit"), run: () => setEditing(r) });
+      if (canAdd(r)) items.push({ key: "add", icon: "plus", label: t("receipts.addBtn"), run: () => setAdding(r) });
+      if (canRefund(r)) items.push({ key: "refund", icon: "undo", label: t("receipts.refundBtn"), run: () => setRefunding(r) });
+    }
+    const canUndo =
+      !readOnly &&
+      (r.payment_status === "PAID" || Number(r.amount_paid) > 0) &&
+      !["REFUNDED", "PARTIALLY_REFUNDED"].includes(r.payment_status) &&
+      r.status !== "CANCELLED";
+    if (canUndo) items.push({ key: "unpay", icon: "undo", label: t("receipts.unpay"), run: (e) => undoPay(r, e) });
+    if (isAdmin) items.push({ key: "delete", icon: "trash", label: t("receipts.delete"), run: (e) => removeReceipt(r, e), danger: true });
+    if (!items.length) return null;
+    const isOpen = menuFor === r.id;
+    return (
+      <div className="rl-more">
+        <button
+          type="button"
+          className="secondary rl-btn"
+          aria-expanded={isOpen}
+          aria-label={t("receipts.moreActions")}
+          onClick={(e) => { e.stopPropagation(); setMenuFor(isOpen ? null : r.id); }}
+        >
+          <Icon name="more" size={16} /> {t("receipts.more")}
+        </button>
+        {isOpen && (
+          <div className="rl-menu" role="menu" onClick={(e) => e.stopPropagation()}>
+            {items.map((it) => (
+              <button
+                key={it.key}
+                type="button"
+                role="menuitem"
+                className={it.danger ? "danger-item" : ""}
+                onClick={(e) => { setMenuFor(null); it.run(e); }}
+              >
+                <Icon name={it.icon} size={15} /> {it.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function receiptRow(r) {
+    const hasDebt = Number(r.debt) > 0;
+    const due = Math.round(Number(r.change_due) || 0);
+    const d = new Date(r.created_at);
+    const what = r.title || whatSold(r);
+    const tone = hasDebt ? " rl-debt" : r.payment_status === "REFUNDED" || r.status === "CANCELLED" ? " rl-off" : "";
+    return (
+      <article key={r.id} className={`rl${tone}`} onClick={() => setOpen(r)}>
+        <div className="rl-who">
+          <span className={`rl-av${r.client ? "" : " none"}`}>{r.client ? initials(r.client_name) : "—"}</span>
+          <div className="rl-who-text">
+            {r.client ? (
+              <button type="button" className="rl-name" onClick={(e) => pickClient(r, e)} title={t("receipts.clientOrders")}>
+                {r.client_name}
+              </button>
+            ) : (
+              <span className="rl-name none">{r.buyer_name || t("receipts.noClient")}</span>
+            )}
+            <div className="rl-sub">
+              {r.client_phone && <span className="rl-phone">{r.client_phone}</span>}
+              <span>№{r.order_number ?? "—"}</span>
+              <span>{formatDate(d)} {formatTime(d)}</span>
             </div>
-          )}
-          {r.title ? <div className="muted" style={{ fontSize: 12 }}>{r.title}</div> : null}
-        </>
-      ),
-    },
-    {
-      key: "client_name",
-      label: t("checkout.client"),
-      render: (r) => (
-        <>
-          {r.client_name || "—"}
-          {r.cashier_name && (
-            <div className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
-              {t("receipts.cashierShort")}: {r.cashier_name}
-            </div>
-          )}
-        </>
-      ),
-    },
-    {
-      key: "payment_status",
-      label: t("receipts.status"),
-      render: (r) => (
-        <>
+          </div>
+        </div>
+
+        <div className="rl-what">
+          <div className="rl-what-main">{what || "—"}</div>
+          <div className="rl-sub">
+            <span>{t(`checkout.${r.payment_method.toLowerCase()}`)}</span>
+            {r.cashier_name && <span>{t("receipts.cashierShort")} {r.cashier_name}</span>}
+            {r.is_warranty && <WarrantyBadge />}
+          </div>
+        </div>
+
+        <div className="rl-state">
           <PaymentBadge status={r.payment_status} />
-          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-            {t(`checkout.${r.payment_method.toLowerCase()}`)}
-          </div>
-        </>
-      ),
-    },
-    {
-      key: "fulfillment",
-      label: t("receipts.fulfillment"),
-      render: (r) =>
-        r.has_service ? (
-          <div className="row" style={{ gap: 6, alignItems: "center", margin: 0 }}>
-            <FulfillmentBadge status={r.fulfillment_status} />
-            {PREV[r.fulfillment_status] && !readOnly && (
-              <button
-                className="secondary"
-                style={{ padding: "3px 9px", height: "auto", fontSize: 12, whiteSpace: "nowrap" }}
-                disabled={advancingId === r.id}
-                onClick={(e) => rollback(r, e)}
-                title={t("receipts.rollbackTitle")}
-              >
-                ← {backShort(r.fulfillment_status)}
-              </button>
-            )}
-            {r.fulfillment_status !== "ISSUED" && !readOnly && (
-              <button
-                className="secondary"
-                style={{ padding: "3px 9px", height: "auto", fontSize: 12, whiteSpace: "nowrap" }}
-                disabled={advancingId === r.id}
-                onClick={(e) => advance(r, e)}
-                title={nextShort(r.fulfillment_status)}
-              >
-                → {nextShort(r.fulfillment_status)}
-              </button>
-            )}
-          </div>
-        ) : (
-          <span className="muted">—</span>
-        ),
-    },
-    // Итог — тем же форматом, что остальные суммы («1 879 сом», не «1879.00»).
-    {
-      key: "total_price",
-      label: t("common.total"),
-      sortKey: "total_price",
-      render: (r) => (
-        <>
-          <strong>{som(r.total_price)}</strong>
-          {/* Правила прайса: «по каталогу» и что сработало — срочность, скидка. */}
-          {receiptRuled(r) && (
-            <div className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
-              <s>{som(r.catalog_total)}</s> · {rulesLabel(r, t)}
+          {r.has_service && (
+            <div className="rl-flow">
+              <FulfillmentBadge status={r.fulfillment_status} />
+              {PREV[r.fulfillment_status] && !readOnly && (
+                <button
+                  type="button"
+                  className="ghost rl-step"
+                  disabled={advancingId === r.id}
+                  onClick={(e) => rollback(r, e)}
+                  title={t("receipts.rollbackTitle")}
+                >
+                  ← {backShort(r.fulfillment_status)}
+                </button>
+              )}
+              {r.fulfillment_status !== "ISSUED" && !readOnly && (
+                <button
+                  type="button"
+                  className="secondary rl-step"
+                  disabled={advancingId === r.id}
+                  onClick={(e) => advance(r, e)}
+                >
+                  → {nextShort(r.fulfillment_status)}
+                </button>
+              )}
             </div>
           )}
-        </>
-      ),
-    },
-    // Маржа и под ней себестоимость проданного по заказу. Снимок закупки на
-    // момент продажи — переоценка склада прошлые заказы не двигает. Видят
-    // владелец и бухгалтер: складовщик оформляет и выдаёт, но закупочных цен
-    // не знает.
-    ...(seesMoney
-      ? [
-          {
-            key: "margin",
-            label: t("receipts.margin"),
-            render: (r) => (
-              <>
-                {r.margin == null ? (
-                  <span className="muted">—</span>
-                ) : (
-                  <strong style={{ color: Number(r.margin) < 0 ? "var(--danger-ink)" : undefined }}>
-                    {som(r.margin)}
-                  </strong>
-                )}
-                {/* Ноль себестоимости значит «материала в заказе не было»
-                    (чистая услуга) либо старый заказ до учёта себестоимости. */}
-                <div className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
-                  {t("receipts.costShort")}: {Number(r.cost_total) > 0 ? som(r.cost_total) : "—"}
-                </div>
-                {/* Гарантийные переделки исходного заказа: материал на них
-                    списан, а выручки с них нет — честная маржа ниже. */}
-                {Number(r.warranty_cost) > 0 && r.margin_net != null && (
-                  <div className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
-                    {t("warranty.afterShort")}: <strong>{som(r.margin_net)}</strong>
-                  </div>
-                )}
-              </>
-            ),
-          },
-        ]
-      : []),
-    // Долг клиента и сдача цеха перед ним — две стороны одного вопроса «кто
-    // кому остался должен», одновременно не бывают, поэтому делят колонку.
-    {
-      key: "debt",
-      label: `${t("receipts.debt")} / ${t("receipts.change")}`,
-      sortKey: "_debt",
-      render: (r) => {
-        const hasDebt = Number(r.debt) > 0;
-        const due = Math.round(Number(r.change_due) || 0);
-        const canUndo =
-          !readOnly &&
-          (r.payment_status === "PAID" || Number(r.amount_paid) > 0) &&
-          !["REFUNDED", "PARTIALLY_REFUNDED"].includes(r.payment_status) &&
-          r.status !== "CANCELLED";
-        // Единственное место, где сумма выводилась без «сом». В денежной
-        // колонке голый «0» читается как незаполненное поле, а не как «долга нет».
-        if (!hasDebt && due <= 0 && !canUndo) return <span className="muted">{som(0)}</span>;
-        return (
-          <div className="row" style={{ gap: 6, alignItems: "center", margin: 0 }}>
-            {hasDebt && <span style={{ color: "var(--danger-ink)", fontWeight: 600, whiteSpace: "nowrap" }}>{som(r.debt)}</span>}
-            {hasDebt && !readOnly && (
-              <button
-                className="secondary row-btn"
-                onClick={(e) => { e.stopPropagation(); setPaying(r); }}
-              >
-                {t("receipts.pay")}
-              </button>
-            )}
-            {due > 0 && (
-              <span style={{ color: "var(--accent-ink)", fontWeight: 600, whiteSpace: "nowrap" }}>
-                {t("receipts.change")}: {som(due)}
-              </span>
-            )}
-            {due > 0 && !readOnly && isAdmin && (
-              <button
-                className="secondary row-btn"
-                onClick={(e) => { e.stopPropagation(); setGivingChange(r); }}
-              >
-                {t("receipts.changeGive")}
-              </button>
-            )}
-            {canUndo && (
-              <button
-                className="ghost row-btn"
-                style={{ color: "var(--ink-muted)" }}
-                onClick={(e) => undoPay(r, e)}
-                title={t("receipts.unpay")}
-              >
-                ↩ {t("receipts.unpayShort")}
-              </button>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      key: "created_at",
-      label: t("receipts.date"),
-      sortKey: "created_at",
-      render: (r) => {
-        const d = new Date(r.created_at);
-        return (
-          <span style={{ whiteSpace: "nowrap" }}>
-            {formatDate(d)}
-            <div className="muted" style={{ fontSize: 12 }}>
-              {formatTime(d)}
+        </div>
+
+        <div className="rl-money">
+          <div className="rl-total">{som(r.total_price)}</div>
+          {receiptRuled(r) && (
+            <div className="rl-sub"><s>{som(r.catalog_total)}</s> · {rulesLabel(r, t)}</div>
+          )}
+          {seesMoney && r.margin != null && (
+            <div className="rl-sub">
+              {t("receipts.margin")} <b style={{ color: Number(r.margin) < 0 ? "var(--danger-ink)" : undefined }}>{som(r.margin)}</b>
             </div>
-          </span>
-        );
-      },
-    },
-    // Действия одной ячейкой, кнопки ПОДПИСАНЫ, а не одни иконки: на складе те
-    // же иконки без подписей заказчик просто не нашёл и решил, что функции нет.
-    // Печать — всем ролям (накладную выдаёт складовщик, счёт спрашивает
-    // бухгалтерия клиента), правка, возврат и удаление — админу.
-    {
-      key: "actions",
-      label: isAdmin ? t("receipts.actions") : "",
-      render: (r) => (
-        <div className="row-actions">
-          {/* Карточка заказа. Щелчок по строке открывает её мышью; кнопка — для
-              клавиатуры и для экранного диктора (сама строка не фокусируется). */}
+          )}
+          {hasDebt && (
+            <div className="rl-due debt">
+              {t("receipts.debt")} {som(r.debt)}
+              {!readOnly && (
+                <button type="button" className="rl-btn" onClick={(e) => { e.stopPropagation(); setPaying(r); }}>
+                  {t("receipts.pay")}
+                </button>
+              )}
+            </div>
+          )}
+          {due > 0 && (
+            <div className="rl-due change">
+              {t("receipts.change")} {som(due)}
+              {!readOnly && isAdmin && (
+                <button type="button" className="secondary rl-btn" onClick={(e) => { e.stopPropagation(); setGivingChange(r); }}>
+                  {t("receipts.changeGive")}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="rl-acts">
           <button
-            className="ghost row-btn"
+            type="button"
+            className="secondary rl-btn"
             onClick={(e) => { e.stopPropagation(); setOpen(r); }}
             aria-label={t("receiptsV2.openCard", { number: r.order_number })}
-            title={t("receiptsV2.openCard", { number: r.order_number })}
           >
-            <Icon name="arrow-right" size={14} /> {t("receiptsV2.open")}
+            <Icon name="arrow-right" size={15} /> {t("receiptsV2.open")}
           </button>
-          {/* «Повторить» — половина заказов у типографии повторные: те же
-              визитки, та же вывеска. Состав переносится в кассу, цены берутся
-              сегодняшние; кассиру остаётся нажать «Оформить». */}
-          {!readOnly && (
-            <button
-              className="secondary row-btn"
-              onClick={(e) => { e.stopPropagation(); navigate(`/admin?repeat=${r.id}`); }}
-              title={t("receipts.repeatHint")}
-            >
-              <Icon name="undo" size={14} /> {t("receipts.repeat")}
-            </button>
-          )}
           <button
-            className="secondary row-btn"
+            type="button"
+            className="secondary rl-btn"
             onClick={(e) => { e.stopPropagation(); setPrinting(r); }}
             title={t("print.title")}
           >
-            <Icon name="printer" size={14} /> {t("print.print")}
+            <Icon name="printer" size={15} /> {t("print.print")}
           </button>
-          {isAdmin && (
-            <>
-              <button
-                className="secondary row-btn"
-                onClick={(e) => { e.stopPropagation(); setEditing(r); }}
-              >
-                <Icon name="pencil" size={14} /> {t("receipts.edit")}
-              </button>
-              {/* Дозаказ. У складовщика он был с самого начала, у админа —
-                  нет: «клиент попросил ещё одну деталь к тому же заказу»
-                  админу приходилось делать чужими руками или новым чеком. */}
-              {canAdd(r) && (
-                <button
-                  className="secondary row-btn"
-                  onClick={(e) => { e.stopPropagation(); setAdding(r); }}
-                >
-                  <Icon name="plus" size={14} /> {t("receipts.addBtn")}
-                </button>
-              )}
-              {/* Возврат — целиком или отдельными позициями. Раньше у админа
-                  этой кнопки не было вовсе: возврат жил только в складском
-                  разделе, и только целым чеком. */}
-              {canRefund(r) && (
-                <button
-                  className="secondary row-btn"
-                  onClick={(e) => { e.stopPropagation(); setRefunding(r); }}
-                >
-                  <Icon name="undo" size={14} /> {t("receipts.refundBtn")}
-                </button>
-              )}
-              <button
-                className="ghost row-btn row-danger"
-                onClick={(e) => removeReceipt(r, e)}
-              >
-                <Icon name="trash" size={14} /> {t("receipts.delete")}
-              </button>
-            </>
+          {moreMenu(r)}
+        </div>
+      </article>
+    );
+  }
+
+  // Чек внутри раскрытого человека: кто — уже в шапке группы, поэтому здесь
+  // номер, что заказали, статусы, деньги и действия.
+  function personReceipt(r) {
+    const hasDebt = Number(r.debt) > 0;
+    const due = Math.round(Number(r.change_due) || 0);
+    const d = new Date(r.created_at);
+    return (
+      <div key={r.id} className={`pr${hasDebt ? " pr-debt" : ""}`} onClick={() => setOpen(r)}>
+        <div className="pr-no">№{r.order_number ?? "—"}</div>
+        <div className="pr-what">
+          <div className="pr-what-main">{r.title || whatSold(r) || "—"}</div>
+          <div className="rl-sub">
+            <span>{formatDate(d)} {formatTime(d)}</span>
+            <span>{t(`checkout.${r.payment_method.toLowerCase()}`)}</span>
+            {r.cashier_name && <span>{t("receipts.cashierShort")} {r.cashier_name}</span>}
+          </div>
+        </div>
+        <div className="pr-state">
+          <PaymentBadge status={r.payment_status} />
+          {r.has_service && <FulfillmentBadge status={r.fulfillment_status} />}
+          {r.has_service && r.fulfillment_status !== "ISSUED" && !readOnly && (
+            <button
+              type="button"
+              className="secondary rl-step"
+              disabled={advancingId === r.id}
+              onClick={(e) => advance(r, e)}
+            >
+              → {nextShort(r.fulfillment_status)}
+            </button>
           )}
         </div>
-      ),
-    },
+        <div className="pr-money">
+          <div className="rl-total">{som(r.total_price)}</div>
+          {hasDebt && <div className="rl-due debt">{t("receipts.debt")} {som(r.debt)}</div>}
+          {due > 0 && <div className="rl-due change">{t("receipts.change")} {som(due)}</div>}
+        </div>
+        <div className="pr-acts">
+          {hasDebt && !readOnly && (
+            <button type="button" className="rl-btn" onClick={(e) => { e.stopPropagation(); setPaying(r); }}>
+              {t("receipts.pay")}
+            </button>
+          )}
+          {due > 0 && !readOnly && isAdmin && (
+            <button type="button" className="secondary rl-btn" onClick={(e) => { e.stopPropagation(); setGivingChange(r); }}>
+              {t("receipts.changeGive")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="secondary rl-btn"
+            onClick={(e) => { e.stopPropagation(); setPrinting(r); }}
+            aria-label={t("print.title")}
+          >
+            <Icon name="printer" size={15} /> <span className="pr-label">{t("print.print")}</span>
+          </button>
+          {moreMenu(r)}
+        </div>
+      </div>
+    );
+  }
+
+  function personGroup(g) {
+    const key = personKey(g);
+    const isOpen = key in openPeople;
+    const list = openPeople[key];
+    const debt = Number(g.debt) || 0;
+    const last = new Date(g.last_at);
+    return (
+      <section key={key} className={`pg${isOpen ? " open" : ""}${debt > 0 ? " pg-debt" : ""}`}>
+        <button
+          type="button"
+          className="pg-head"
+          aria-expanded={isOpen}
+          onClick={() => togglePerson(key)}
+        >
+          <span className={`rl-av${g.client == null ? " none" : g.is_company ? " org" : ""}`}>
+            {g.client == null ? "—" : initials(g.name)}
+          </span>
+          <span className="pg-who">
+            <span className="pg-name">{g.client == null ? t("receipts.noClient") : g.name}</span>
+            <span className="rl-sub">
+              {g.phone && <span className="rl-phone">{g.phone}</span>}
+              <span>{t("receipts.lastOrder", { date: formatDate(last) })}</span>
+            </span>
+          </span>
+          <span className="pg-stat pg-hide-s pg-count">
+            <small>{t("receipts.receiptsShort")}</small>
+            <b>{g.receipts}</b>
+          </span>
+          <span className="pg-stat pg-hide-s">
+            <small>{t("receipts.boughtFor")}</small>
+            <b>{som(g.total)}</b>
+          </span>
+          <span className="pg-stat">
+            <small>{t("receipts.debt")}</small>
+            <b className={debt > 0 ? "pg-debt-sum" : "pg-none"}>{debt > 0 ? som(debt) : t("receipts.noDebt")}</b>
+          </span>
+          <Icon name="chevron-down" size={20} className="pg-chev" />
+        </button>
+        {isOpen && (
+          <div className="pg-body">
+            {list == null ? (
+              <p className="muted pg-loading" role="status">{t("common.loading")}</p>
+            ) : (
+              list.map(personReceipt)
+            )}
+            {g.client != null && (
+              <div className="pg-foot">
+                {debt > 0 && isAdmin && (
+                  <button type="button" onClick={() => setPayingPerson({ id: g.client, display_name: g.name })}>
+                    {t("receipts.payAllDebt", { sum: som(debt) })}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => { setView("list"); setClient(String(g.client)); setClientLabel({ name: g.name, phone: g.phone }); }}
+                >
+                  {t("receipts.onlyThisClient")}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  const SORTS = [
+    { key: "_debt", dir: "desc", label: t("receipts.sortDebt") },
+    { key: "created_at", dir: "desc", label: t("receipts.sortNew") },
+    { key: "total_price", dir: "desc", label: t("receipts.sortTotal") },
   ];
 
   return (
@@ -520,7 +626,6 @@ function ReceiptsTab() {
               {som(stats.debt)}
             </div>
             <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-              {t("receipts.debtOrdersNote")}
               <button
                 type="button" className="ghost" style={{ paddingLeft: 0, height: "auto", fontSize: 12, display: "block" }}
                 onClick={() => navigate("/admin/clients")}
@@ -582,7 +687,7 @@ function ReceiptsTab() {
         <ClientPicker
           value={client}
           noneLabel={`${t("checkout.client")}: ${t("common.all")}`}
-          onChange={(id) => setClient(id === "" ? "" : String(id))}
+          onChange={(id) => { setClient(id === "" ? "" : String(id)); setClientLabel(null); }}
           aria-label={t("checkout.client")}
         />
         {/* Даты подписаны прямо в поле: без подписи два одинаковых календаря
@@ -614,23 +719,69 @@ function ReceiptsTab() {
         <button className="secondary" onClick={exportCsv}>{t("clients.exportCsv")}</button>
         </div>
       </div>
-      {/* С себестоимостью и маржой колонок стало одиннадцать — таблица
-          прокручивается вбок сама, а не тянет за собой всю страницу. */}
-      <div className="table-wrap dense">
-        {listError && !rows.length ? (
-          <LoadError onRetry={load} />
-        ) : (
-          <DataTable
-            columns={columns}
-            rows={rows}
-            sort={sort}
-            onSort={onSort}
-            onRowClick={setOpen}
-            filtered={!!filtered}
-            onReset={resetFilters}
-          />
-        )}
+      {client && view === "list" && (
+        <div className="rl-person">
+          <span className="rl-av">{initials(clientLabel?.name || rows[0]?.client_name)}</span>
+          <div>
+            <div className="rl-person-name">{clientLabel?.name || rows[0]?.client_name || "…"}</div>
+            <div className="rl-sub">
+              {(clientLabel?.phone || rows[0]?.client_phone) && <span>{clientLabel?.phone || rows[0]?.client_phone}</span>}
+              <span>{t("receipts.ordersCount", { count })}</span>
+              {stats && Number(stats.debt) > 0 && <span className="rl-person-debt">{t("receipts.debt")} {som(stats.debt)}</span>}
+            </div>
+          </div>
+          <span className="spacer" />
+          <button type="button" className="secondary" onClick={() => { setClient(""); setClientLabel(null); }}>
+            {t("receipts.allClients")}
+          </button>
+        </div>
+      )}
+      <div className="rl-bar">
+        <div className="tabs rl-view" role="group" aria-label={t("receipts.viewLabel")}>
+          <button type="button" className={view === "people" ? "active" : ""} aria-pressed={view === "people"} onClick={() => setView("people")}>
+            <Icon name="users" size={16} /> {t("receipts.viewPeople")}
+          </button>
+          <button type="button" className={view === "list" ? "active" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>
+            <Icon name="receipt" size={16} /> {t("receipts.viewList")}
+          </button>
+        </div>
+        <span className="muted rl-found">{view === "people" ? t("receipts.foundPeople", { count }) : t("receipts.found", { count })}</span>
+        <span className="spacer" />
+        <label className="rl-sort">
+          <span>{t("common.sortBy")}</span>
+          <select
+            value={`${sort.key}:${sort.dir}`}
+            onChange={(e) => { const [key, dir] = e.target.value.split(":"); setSort({ key, dir }); }}
+          >
+            {SORTS.map((o) => (
+              <option key={o.key} value={`${o.key}:${o.dir}`}>{o.label}</option>
+            ))}
+          </select>
+        </label>
       </div>
+      {view === "people" ? (
+        listError && !groups.length ? (
+          <LoadError onRetry={load} />
+        ) : groups.length ? (
+          <div className="pg-list">{groups.map(personGroup)}</div>
+        ) : (
+          <div className="empty-state">
+            <p>{t("common.empty")}</p>
+            {filtered && <button className="secondary" onClick={resetFilters}>{t("common.resetFilters")}</button>}
+          </div>
+        )
+      ) : listError && !rows.length ? (
+        <LoadError onRetry={load} />
+      ) : rows.length ? (
+        <div className="rl-list">
+          {rows.map(receiptRow)}
+        </div>
+      ) : (
+        <div className="empty-state">
+          <p>{t("common.empty")}</p>
+          {filtered && <button className="secondary" onClick={resetFilters}>{t("common.resetFilters")}</button>}
+        </div>
+      )}
       <Pager page={page} count={count} onPage={setPage} />
 
       {paying && (
@@ -646,6 +797,14 @@ function ReceiptsTab() {
           receipt={givingChange}
           onClose={() => setGivingChange(null)}
           onGiven={() => { setGivingChange(null); load(); }}
+        />
+      )}
+
+      {payingPerson && (
+        <BulkPayModal
+          client={payingPerson}
+          onClose={() => setPayingPerson(null)}
+          onPaid={() => { setPayingPerson(null); load(); }}
         />
       )}
 

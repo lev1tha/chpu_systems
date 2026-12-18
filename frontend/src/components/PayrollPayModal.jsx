@@ -75,7 +75,6 @@ export default function PayrollPayModal({ employee, employees, month, onClose, o
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("payroll.payHint")}</p>
       {!employee && (
         <Field label={t("salary.employee")} required error={errors.employee}>
           <select value={form.employee} onChange={(e) => setForm({ ...form, employee: e.target.value })}>
@@ -102,7 +101,7 @@ export default function PayrollPayModal({ employee, employees, month, onClose, o
           <input type="date" value={form.paid_on} max={today()}
             onChange={(e) => setForm({ ...form, paid_on: e.target.value })} />
         </Field>
-        <Field className="grow" label={t("payroll.forMonth")} hint={t("payroll.forMonthHint")}>
+        <Field className="grow" label={t("payroll.forMonth")}>
           <input type="month" value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} />
         </Field>
         <Field className="grow" label={t("expenses.paidFrom")}>

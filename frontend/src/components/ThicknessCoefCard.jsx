@@ -62,7 +62,6 @@ export default function ThicknessCoefCard() {
   return (
     <div className="card" style={{ marginBottom: 14 }}>
       <h3 style={{ marginTop: 0 }}>{t("pricing.coefTitle")}</h3>
-      <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>{t("pricing.coefHint")}</p>
       {rows.length === 0 && <div className="muted">{t("common.empty")}</div>}
       {rows.map((r) => (
         <div className="recipe-row" key={r.id}>

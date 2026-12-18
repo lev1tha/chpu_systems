@@ -477,6 +477,9 @@ class ReceiptViewSet(viewsets.ModelViewSet):
         # рабочий список кассира: «кому мы ещё должны отдать».
         if self.request.query_params.get("has_change") == "1":
             qs = qs.filter(change_due__gt=0)
+        # ?no_client=1 — заказы без клиента (группа «Без клиента» в чеках по людям).
+        if self.request.query_params.get("no_client") == "1":
+            qs = qs.filter(client__isnull=True)
         # Чеки видит весь персонал, а не только тот, кто их оформил.
         #
         # Раньше складовщику отдавались только его собственные чеки, и в цехе на
@@ -590,6 +593,52 @@ class ReceiptViewSet(viewsets.ModelViewSet):
                 "change_due": change,
             }
         )
+
+    @action(detail=False, methods=["get"], url_path="by-client")
+    def by_client(self, request):
+        """Чеки, собранные по людям (2026-12-18): по каждому клиенту — сколько
+        чеков, на сколько купил, сколько должен и когда был последний заказ.
+        Те же фильтры, что у списка, и по ВСЕМ чекам, а не по одной странице:
+        иначе у клиента, чьи заказы разошлись по страницам, долг был бы неполным.
+        Заказы без клиента — одной группой (`client: null`). Порядок:
+        `?sort=debt` (по умолчанию: должники выше), `last` или `total`."""
+        qs = self.filter_queryset(self.get_queryset()).order_by()
+        rows = qs.values_list(
+            "id", "client_id", "total_price", "amount_paid", "refunded_amount",
+            "payment_status", "status", "sold_at", "created_at", "change_due",
+        )
+        groups, seen = {}, set()
+        for pk, client_id, total, paid, refunded, pay, state, sold_at, created, change in rows:
+            if pk in seen:      # поиск по составу заказа даёт повторы строк
+                continue
+            seen.add(pk)
+            g = groups.setdefault(client_id, {
+                "client": client_id, "receipts": 0, "total": Decimal("0"),
+                "debt": Decimal("0"), "change_due": Decimal("0"), "last_at": created,
+            })
+            g["receipts"] += 1
+            g["change_due"] += change or 0
+            if created > g["last_at"]:
+                g["last_at"] = created
+            if state == Receipt.Status.CANCELLED:
+                continue
+            g["total"] += total - refunded
+            if pay in Receipt.OWING_STATUSES and sold_at is not None and total - paid - refunded > 0:
+                g["debt"] += total - paid - refunded
+        people = Client.objects.in_bulk([k for k in groups if k is not None])
+        for g in groups.values():
+            c = people.get(g["client"])
+            g["name"] = c.display_name if c else ""
+            g["phone"] = c.phone if c else ""
+            g["is_company"] = bool(c and c.type == Client.Type.OSOO)
+        sort = request.query_params.get("sort", "debt")
+        key = {
+            "last": lambda g: (g["last_at"],),
+            "total": lambda g: (g["total"], g["last_at"]),
+        }.get(sort, lambda g: (g["debt"], g["last_at"]))
+        ordered = sorted(groups.values(), key=key, reverse=True)
+        page = self.paginate_queryset(ordered)
+        return self.get_paginated_response(page) if page is not None else Response(ordered)
 
     @action(detail=False, methods=["get"])
     def titles(self, request):

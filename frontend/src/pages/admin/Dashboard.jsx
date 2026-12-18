@@ -402,9 +402,6 @@ export default function Dashboard() {
 
           <div className="card" style={{ marginTop: 12 }}>
             <h3>{t("dashboard.materialProfitTitle")}</h3>
-            <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>
-              {t("dashboard.materialProfitHint")}
-            </p>
             <div className="crow">
               <span className="k">{t("dashboard.materialRevenue")}</span>
               <span>{som(data.breakdown.material_revenue)}</span>
@@ -464,7 +461,6 @@ export default function Dashboard() {
             {/* Вложения (не в прибыль) */}
             <div className="card">
               <h3>{t("finance.investmentsTitle")}</h3>
-              <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("finance.investmentsHint")}</p>
               {(fin.investments.rows || []).map((row) => (
                 <div className="crow" key={row.id}>
                   <span className="k">{row.name}</span><span>{som(row.amount)}</span>
@@ -486,9 +482,6 @@ export default function Dashboard() {
           {/* Способ оплаты стоит в ЗАКАЗЕ, поэтому доли считаются по заказам, а
               не по деньгам: неоплаченный наличный заказ сидит в «Наличных»
               целиком. Что из него реально получено — строкой ниже. */}
-          <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>
-            {t("dashboard.revenueSplitHint")}
-          </p>
           {revTotal > 0 ? (
             <div className="donut-wrap">
               <Donut segments={methods.map((m) => ({ value: Number(rev[m.key]), color: m.color }))} />
@@ -553,9 +546,6 @@ export default function Dashboard() {
         {/* Продажи по материалам — какой материал сколько принёс за период */}
         <div className="card">
           <h3>{t("dashboard.materialSalesTitle")}</h3>
-          <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>
-            {t("dashboard.materialSalesHint")}
-          </p>
           {materialSales.length ? (
             <>
               {/* Список прокручивается внутри карточки: материалов бывает три
@@ -659,7 +649,6 @@ export default function Dashboard() {
       {/* Who buys how much material */}
       <div className="card" style={{ marginTop: 16 }}>
         <h3>{t("dashboard.clientMaterials")}</h3>
-        <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("dashboard.clientMaterialsHint")}</p>
         {clientBuys.length ? (
           <div className="table-scroll">
           <table className="table plain-table">

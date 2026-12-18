@@ -493,16 +493,12 @@ export default function ReceiptCard({ receipt, onClose, onChange }) {
         {canUnpay && (
           <div className="rc-section">
             <button className="secondary" onClick={undoPay} disabled={busy}>↩ {t("receipts.unpay")}</button>
-            {payments.length > 0 && (
-              <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>{t("payCancel.firstPayHint")}</p>
-            )}
           </div>
         )}
 
         {canReprice && (
           <div className="rc-section">
             <button className="secondary" onClick={reprice} disabled={busy}>{t("reprice.btn")}</button>
-            <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>{t("reprice.hint")}</p>
           </div>
         )}
       </Modal>
@@ -625,7 +621,6 @@ export default function ReceiptCard({ receipt, onClose, onChange }) {
                   <li key={s.item ?? s.name}>{s.name}</li>
                 ))}
               </ul>
-              <p className="muted" style={{ fontSize: 12, margin: 0 }}>{t("reprice.skippedHint")}</p>
             </div>
           )}
         </Modal>

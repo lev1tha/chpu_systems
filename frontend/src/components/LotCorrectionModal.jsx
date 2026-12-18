@@ -163,7 +163,6 @@ export default function LotCorrectionModal({ lot, onClose, onDone }) {
       <p style={{ marginTop: 0 }}>
         <strong>{lot.title}</strong>
       </p>
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("lotFix.hint")}</p>
 
       <div className="row">
         {shape === "ROLL" && (
@@ -346,7 +345,6 @@ export default function LotCorrectionModal({ lot, onClose, onDone }) {
               </span>
             </div>
           )}
-          <p className="muted" style={{ fontSize: 12 }}>{t("lotFix.notALoss")}</p>
         </section>
       )}
     </Modal>

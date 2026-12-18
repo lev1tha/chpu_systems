@@ -38,7 +38,6 @@ const OTHER_TYPES = ["LOAN_OUT", "INVESTOR_OUT"];
 const IN_TYPES = ["ADVANCE", "LOAN_IN", "DIVIDEND_IN", "OWNER_IN", "INVESTOR_IN"];
 // Под «Подробнее» у них ничего нет: всё уже на виду.
 const PLAIN = ["ADVANCE", "OWNER_IN", "INVESTOR_IN", "INVESTOR_OUT"];
-const NOTES = ["ADVANCE", "LOAN_OUT", "INVESTMENT_DEBT"];
 const articleOf = (row) => (OP_TYPES[row.type].source === "expense" ? `k:${row.kind}` : `t:${row.type}`);
 
 const blank = (preset) => ({
@@ -263,7 +262,6 @@ export default function OperationModal({ op, preset, kinds, threshold, readOnly:
           <input type="checkbox" checked={f.offset} onChange={(e) => set({ offset: e.target.checked })} />
           <span>
             <strong>{t("clients.advanceOffset", { debt: som(f.debt) })}</strong>
-            <small className="muted">{f.offset ? t("clients.advanceOffsetHint") : t("clients.advanceOffsetOff")}</small>
           </span>
         </label>
       )}
@@ -380,7 +378,7 @@ export default function OperationModal({ op, preset, kinds, threshold, readOnly:
             </>
           )}
           {isInvest && more && (
-            <Field label={t("fin3.life")} hint={t("fin3.lifeHint")}>
+            <Field label={t("fin3.life")}>
               <input type="number" inputMode="numeric" min="1" value={f.life} disabled={readOnly} placeholder="60" onChange={(e) => set({ life: e.target.value })} />
             </Field>
           )}
@@ -391,7 +389,7 @@ export default function OperationModal({ op, preset, kinds, threshold, readOnly:
             </Field>
           )}
           {f.type === "EXPENSE" && more && (
-            <Field label={t("fin3.forMonth")} hint={t("fin3.forMonthHint")}>
+            <Field label={t("fin3.forMonth")}>
               <input type="month" value={f.month} disabled={readOnly} onChange={(e) => set({ month: e.target.value })} />
             </Field>
           )}
@@ -414,7 +412,6 @@ export default function OperationModal({ op, preset, kinds, threshold, readOnly:
           </p>
         )}
         <Impact rule={rule} amount={impactSum} date={f.date} month={f.type === "EXPENSE" ? f.month : ""} life={f.life} />
-        {NOTES.includes(rule) && <p className="fin-lands">{t(`fin3.lands.${rule}`)}</p>}
       </Modal>
       {newKind && (
         <ExpenseKindFormModal

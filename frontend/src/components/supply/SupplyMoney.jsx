@@ -208,7 +208,6 @@ export default function SupplyMoney({ supply, readOnly, onChanged }) {
           footer={<><button className="secondary" onClick={() => setCargo(null)}>{t("common.cancel")}</button><button disabled={busy} onClick={saveCargo}>{t("cargo.record")}</button></>}>
           <CargoFields value={cargo} onChange={(c) => { setCargo(c); setCargoErr(""); }} suppliers={suppliers} onSuppliers={loadSuppliers}
             withDate minDate={supply.received_on} error={cargoErr} />
-          <p className="fin-lands">{t("cargo.lateHint")}</p>
         </Modal>
       )}
       {stakes !== undefined && (

@@ -27,9 +27,6 @@ const EMPTY_CFG = {
   materialId: "",
   running_meters: "",
   cutRate: "",
-  // Как считать длину реза: обычный рез (одна сторона куска — «Длина») или
-  // фигурный (длину кривой вводит мастер). Так же, как в кассе.
-  cutMode: "SIDE",
   // Способ продажи материала по площади: лист целиком (PIECE) или кусок по
   // площади (SQM). Рулон — всегда длиной (METER), у него выбора нет. Режим
   // уходит на сервер ЯВНО: без него сервер раньше подставлял «кв.м», и
@@ -146,11 +143,8 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
   const passes = Math.max(1, Math.floor(Number(cfg.passes)) || 1);
   // Площадь всех деталей, один раз до 0.001, как на сервере.
   const partsArea = (w, l) => Math.round((areaOf(w, l, 6) || 0) * parts * 1000 + 1e-7) / 1000;
-  // Длина реза в погонных метрах: у обычного реза это ОДНА сторона куска
-  // («Длина»), у фигурного — то, что ввёл мастер.
-  const runM = ownCut
-    ? Number(cfg.running_meters) || 0
-    : cfg.cutMode === "SIDE" ? Number(cfg.length) || 0 : Number(cfg.running_meters) || 0;
+  // Длина реза в погонных метрах вписывает мастер (D-261: «одной стороны» больше нет).
+  const runM = Number(cfg.running_meters) || 0;
 
   // Live price preview — по той же формуле, что считает бэкенд: площадь до
   // 0.001 «половиной вверх», каждая строка — вверх до целого сома.
@@ -352,7 +346,6 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
 
       {isWaste && (
         <>
-          <p className="muted" style={{ fontSize: 12, margin: "0 0 10px" }}>{t("checkout.wasteHint")}</p>
           <div className="field">
             <label>{t("checkout.wasteMeasure")}</label>
             <div className="tabs" style={{ marginTop: 0 }}>
@@ -422,13 +415,10 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
                 type="checkbox"
                 style={{ width: 20, height: 20, minHeight: 0 }}
                 checked={!!cfg.ownMaterial}
-                onChange={(e) => setCfg({ ...cfg, ownMaterial: e.target.checked, cutMode: "CURVE" })}
+                onChange={(e) => setCfg({ ...cfg, ownMaterial: e.target.checked })}
               />
               {t("checkout.ownCutCheckbox")}
             </label>
-          )}
-          {isEngraving && (
-            <p className="muted" style={{ fontSize: 12, margin: "0 0 10px" }}>{t("checkout.engravingHint")}</p>
           )}
           {!ownCut && !isEngraving && (
           <Field label={t("checkout.cutMaterial")}>
@@ -475,7 +465,7 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
           {(usesRunM || isEngraving) && (
             <div className="row">
               {!ownCut && (
-                <Field className="grow" label={t("receiptsV2.parts")} hint={t("receiptsV2.partsHint")}>
+                <Field className="grow" label={t("receiptsV2.parts")}>
                   <input
                     type="number"
                     min="1"
@@ -487,7 +477,7 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
                   />
                 </Field>
               )}
-              <Field className="grow" label={t("receiptsV2.passes")} hint={t("receiptsV2.passesHint")}>
+              <Field className="grow" label={t("receiptsV2.passes")}>
                 <input
                   type="number"
                   min="1"
@@ -500,47 +490,21 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
               </Field>
             </div>
           )}
-          {/* Как считать длину реза — так же, как в кассе: обычный рез берёт
-              одну сторону куска, фигурный ждёт длину кривой от мастера. */}
           {usesRunM && !ownCut && (
-            <>
-              <div className="field">
-                <div className="tabs" style={{ marginTop: 0 }}>
-                  {["SIDE", "CURVE"].map((mode) => (
-                    <button
-                      key={mode}
-                      className={cfg.cutMode === mode ? "active" : ""}
-                      onClick={() => setCfg({ ...cfg, cutMode: mode })}
-                    >
-                      {t(`checkout.mode${mode === "SIDE" ? "Side" : "Curve"}`)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {cfg.cutMode === "CURVE" ? (
-                <div className="field">
-                  <label>{t("checkout.runningMeters")} *</label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={cfg.running_meters}
-                    onChange={(e) => setCfg({ ...cfg, running_meters: e.target.value })}
-                  />
-                  <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("checkout.runMetersHint")}</p>
-                  {runMMissing && (
-                    <p style={{ color: "var(--danger-ink)", fontSize: 12, margin: "4px 0 0" }}>
-                      {t("checkout.runMetersRequired")}
-                    </p>
-                  )}
-                </div>
-              ) : (
-                runM > 0 && (
-                  <p className="muted" style={{ fontSize: 12, margin: "0 0 12px" }}>
-                    {t("checkout.sideAuto", { value: runM })}
-                  </p>
-                )
+            <div className="field">
+              <label>{t("checkout.runningMeters")} *</label>
+              <input
+                type="number"
+                step="any"
+                value={cfg.running_meters}
+                onChange={(e) => setCfg({ ...cfg, running_meters: e.target.value })}
+              />
+              {runMMissing && (
+                <p style={{ color: "var(--danger-ink)", fontSize: 12, margin: "4px 0 0" }}>
+                  {t("checkout.runMetersRequired")}
+                </p>
               )}
-            </>
+            </div>
           )}
           {/* Ставка. У обычной резки её правит только админ; у материала
               клиента и у гравировки — и складовщик (решение владельца). */}
@@ -614,10 +578,11 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
                   <input type="number" step="0.001" value={cfg.length} onChange={(e) => setCfg({ ...cfg, length: e.target.value })} />
                 </Field>
               </div>
-              <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
-                {t("rollArea.hintSqm", { width: mat.roll_width })}
-                {matArea > 0 ? ` · ${matArea} ${t("unit.SQM")} × ${matRollPrice}` : ""}
-              </p>
+              {matArea > 0 && (
+                <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
+                  {`${matArea} ${t("unit.SQM")} × ${matRollPrice}`}
+                </p>
+              )}
               {matRollTooWide && (
                 <p style={{ color: "var(--danger-ink)", fontSize: 13, margin: "0 0 8px" }}>
                   {t("checkout.usedWidthTooWide", { width: mat.roll_width })}
@@ -671,9 +636,11 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
                   <input type="number" step="0.001" value={cfg.length} onChange={(e) => setCfg({ ...cfg, length: e.target.value })} />
                 </Field>
               </div>
-              <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
-                {t("checkout.sizeHint")}{matArea > 0 ? ` · ${matArea} ${t("unit.SQM")} × ${matAreaPrice}` : ""}
-              </p>
+              {matArea > 0 && (
+                <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
+                  {`${matArea} ${t("unit.SQM")} × ${matAreaPrice}`}
+                </p>
+              )}
             </>
           )}
         </>

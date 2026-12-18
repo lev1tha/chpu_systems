@@ -58,7 +58,6 @@ export default function WriteOffModal({ receipt, onClose, onDone }) {
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("writeOff.hint")}</p>
       <div className="crow">
         <span className="k">{t("receipts.debt")}</span>
         <strong style={{ color: "var(--danger-ink)" }}>{formatMoney(debt)}</strong>
@@ -66,7 +65,6 @@ export default function WriteOffModal({ receipt, onClose, onDone }) {
       <Field
         style={{ marginTop: 10 }}
         label={t("writeOff.amount")}
-        hint={t("writeOff.amountHint")}
         error={errors.amount || (amountBad ? t("writeOff.amountBad", { max: formatMoney(debt) }) : undefined)}
       >
         <input

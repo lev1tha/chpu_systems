@@ -87,7 +87,6 @@ function Formula({ f }) {
       <h3>{t("fin3.formulaTitle")}</h3>
       <div>{part("", "operating", f.operating)}{part("−", "investing", f.investing)}{part("+", "financing", f.financing)}{part("=", "net", f.net, true)}</div>
       <div>{part("", "opening", f.opening)}{part("+", "net", f.net)}{outside && part("+", "outside", f.outside)}{part("=", "closing", f.closing, true)}</div>
-      {Number(f.investing) !== 0 && <p className="muted">{t("fin3.investNote")}</p>}
     </section>
   );
 }
@@ -136,10 +135,7 @@ export default function ReportsTab({ form, onForm, period, label, revision, read
       {!failed && !ready && <p className="muted">{t("common.loading")}</p>}
 
       {ready && form === "pnl" && (
-        <>
-          <Table title={t("fin3.pnlFor", { period: label })} column={t("fin3.som")} rows={visible(ready.rows)} report="pnl" onDrill={onDrill} />
-          <p className="muted" style={{ margin: 0 }}>{t("fin3.pnlNote")}</p>
-        </>
+        <Table title={t("fin3.pnlFor", { period: label })} column={t("fin3.som")} rows={visible(ready.rows)} report="pnl" onDrill={onDrill} />
       )}
 
       {ready && form === "cash-flow" && (

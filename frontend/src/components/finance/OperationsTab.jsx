@@ -90,7 +90,6 @@ export default function OperationsTab({ period, revision, kinds, onOpen }) {
           )}
         </>
       )}
-      <p className="muted" style={{ margin: 0 }}>{t("fin3.operationsNote")}</p>
     </div>
   );
 }

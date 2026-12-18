@@ -81,7 +81,6 @@ export function AdvanceModal({ client, isAdmin, onClose, onDone }) {
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("clients.advanceHint")}</p>
       <Field label={t("clients.advanceAmount")} error={err}>
         <input
           type="text" inputMode="decimal" value={amount} autoFocus placeholder="5 000"
@@ -114,9 +113,6 @@ export function AdvanceModal({ client, isAdmin, onClose, onDone }) {
           />
           <span>
             <strong>{t("clients.advanceOffset", { debt: formatMoneyExact(debt) })}</strong>
-            <span className="muted" style={{ display: "block", fontSize: 12 }}>
-              {offset ? t("clients.advanceOffsetHint") : t("clients.advanceOffsetOff")}
-            </span>
           </span>
         </label>
       )}
@@ -168,7 +164,6 @@ export function WriteOffModal({ client, onClose, onDone }) {
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("clients.writeOffHint")}</p>
       <Field label={t("clients.writeOffAmount", { sum: formatMoneyExact(debt) })} error={err.amount}>
         <input type="text" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
       </Field>
@@ -233,7 +228,6 @@ export function BonusPayModal({ referrer, item, onClose, onDone }) {
       <Field label={t("clients.bonusPayDate")}>
         <input type="date" value={paidOn} max={today()} onChange={(e) => setPaidOn(e.target.value)} />
       </Field>
-      <p className="muted" style={{ fontSize: 12 }}>{t("clients.bonusPayNote")}</p>
     </Modal>
   );
 }
@@ -276,7 +270,7 @@ export function ClientSettingsModal({ settings, onClose, onSaved }) {
         </>
       }
     >
-      <Field label={t("clients.settingsDefaultLimit")} hint={t("clients.settingsDefaultLimitHint")} error={err}>
+      <Field label={t("clients.settingsDefaultLimit")} error={err}>
         <input
           type="number" min="0" inputMode="decimal" value={limit} placeholder="—"
           onChange={(e) => setLimit(e.target.value)}
@@ -289,10 +283,8 @@ export function ClientSettingsModal({ settings, onClose, onSaved }) {
         />
         <span>
           <strong>{t("clients.settingsStorekeeperDebt")}</strong>
-          <span className="muted" style={{ display: "block", fontSize: 12 }}>{t("clients.settingsStorekeeperDebtHint")}</span>
         </span>
       </label>
-      <p className="muted" style={{ fontSize: 12, marginTop: 14 }}>{t("clients.debtWarnDaysNote")}</p>
     </Modal>
   );
 }

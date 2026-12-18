@@ -17,12 +17,15 @@ from audit.models import AuditLog
 from .models import ApprovalRequest
 
 SAFE = ("GET", "HEAD", "OPTIONS")
-AREAS = (("/api/warehouse/", "WAREHOUSE"), ("/api/finance/", "FINANCE"))
-# Ничего не меняют сами по себе: пароль раздела, предпросмотры, автозапись
-# повторяющихся трат (само правило уже согласовали), фотографии материала.
-FREE = re.compile(
-    r"^/api/finance/(unlock|recurring/run)/|/preview/$|^/api/warehouse/material-images/"
+# Инвестор согласует только закупку на склад и расчёты с поставщиком за неё
+# (D-260). Расходы, касса, пересчёт, списания и налог проходят сразу — он их
+# видит в истории операций, но не держит.
+PURCHASES = re.compile(
+    r"^/api/warehouse/(supplies|purchase-invoices|supplier-payments|supplier-opening-debts)/"
+    r"|^/api/warehouse/rolls/\d+/pay-supplier/$"
 )
+# Предпросмотр ничего не меняет.
+FREE = re.compile(r"/preview/$")
 INVESTOR_FREE = re.compile(r"^/api/(approvals/|token/|finance/unlock/)")
 LIMIT = 2 * 1024 * 1024
 
@@ -38,9 +41,8 @@ def area_of(path: str, method: str) -> str | None:
     """Раздел, изменения которого согласуют, или None."""
     if method in SAFE or FREE.search(path):
         return None
-    for prefix, area in AREAS:
-        if path.startswith(prefix):
-            return area
+    if PURCHASES.search(path):
+        return "WAREHOUSE"
     # Роль и доступ самого инвестора: иначе согласование обходилось бы в два щелчка.
     found = re.match(r"^/api/staff/users/(\d+)/$", path)
     if found and investors().filter(pk=found.group(1)).exists():

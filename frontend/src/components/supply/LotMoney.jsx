@@ -24,7 +24,6 @@ export default function LotMoney({ materialId, reloadKey }) {
   const from = all || lots.length <= COLLAPSED ? 0 : Math.max(0, Math.min(firstLive < 0 ? lots.length : firstLive, lots.length) - 2);
   return (
     <>
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("cargo.lotsHint")}</p>
       {from > 0 && <button type="button" className="ghost" onClick={() => setAll(true)}>{t("cargo.showSold", { n: from })}</button>}
       <div className="table-scroll">
         <table className="table plain-table">

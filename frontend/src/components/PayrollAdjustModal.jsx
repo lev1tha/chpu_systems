@@ -49,7 +49,6 @@ export default function PayrollAdjustModal({ employee, month, onClose, onDone })
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("payroll.adjustHint")}</p>
       <div className="row">
         <Field className="grow" label={t("payroll.reason")}>
           <select value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })}>
@@ -64,7 +63,7 @@ export default function PayrollAdjustModal({ employee, month, onClose, onDone })
         </Field>
       </div>
       {form.reason === "DEFECT" && (
-        <Field label={t("payroll.writeoffRef")} hint={t("payroll.writeoffRefHint")}>
+        <Field label={t("payroll.writeoffRef")}>
           <input type="number" min="1" value={form.inventory_log}
             onChange={(e) => setForm({ ...form, inventory_log: e.target.value })} />
         </Field>

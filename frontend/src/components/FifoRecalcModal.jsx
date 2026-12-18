@@ -69,7 +69,6 @@ export default function FifoRecalcModal({ material, onClose, onDone }) {
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("stock2.fifoHint")}</p>
       <Field label={t("stock2.fifoSince")}>
         <input type="date" value={since} onChange={(e) => { setSince(e.target.value); setPlan(null); }} />
       </Field>

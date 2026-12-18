@@ -25,7 +25,6 @@ export function MachineTable({ cutting }) {
   return (
     <>
       <h4 style={{ margin: "18px 0 2px" }}>{t("workReport.machinesTitle")}</h4>
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("workReport.machinesHint")}</p>
       <div className="table-wrap">
         <table className="table">
           <thead>

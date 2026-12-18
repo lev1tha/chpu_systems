@@ -118,10 +118,7 @@ export default function WorkMaterials({ report, matReport, matTotals }) {
                   заказчика, 2026-08-24), а не закуп: деньги, переложенные в
                   склад, месяц убыточным не делают. */}
               <div className="crow">
-                <span className="k">
-                  {t("finance.cogs")}
-                  <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>{t("finance.cogsRowHint")}</div>
-                </span>
+                <span className="k">{t("finance.cogs")}</span>
                 <span style={{ color: "var(--danger-ink)" }}>− {som(report.cogs)}</span>
               </div>
               {/* Потери материала (брак, недостача) — в себестоимости, до
@@ -223,9 +220,6 @@ export default function WorkMaterials({ report, matReport, matTotals }) {
                   </strong>
                   <strong>{som(report.stock.reconcile.value_now)}</strong>
                 </div>
-                <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>
-                  {t("finance.stockDiffHint")}
-                </p>
               </div>
             )}
           </div>
@@ -234,10 +228,6 @@ export default function WorkMaterials({ report, matReport, matTotals }) {
 
       <div className="card" style={{ marginTop: 16 }}>
         <h3>{t("finance.cuttingTitle")}</h3>
-        {/* Блок читался непонятно: три цифры подряд без единого слова о том,
-            что они значат. Объяснение стоит прямо здесь, а не в документации —
-            искать его никто не пойдёт. */}
-        <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("finance.cuttingHint")}</p>
         <div className="stat-grid">
           {/* ГЛАВНАЯ величина — квадратные метры, а не сумма: вопрос «сколько
               наработал станок» это про объём работы, а деньги с него —
@@ -277,7 +267,6 @@ export default function WorkMaterials({ report, matReport, matTotals }) {
               pct: q2(report.cutting.master_commission_percent),
               sum: som(report.cutting.master_share),
             })}{" "}
-            <span style={{ fontSize: 12 }}>{t("finance.masterShareHint")}</span>{" "}
             <Link to={readOnly ? "/acc/payroll" : "/admin/payroll"} className="btn-link" style={{ padding: "2px 10px", marginLeft: 4 }}>
               {t("finance.toPayroll")}
             </Link>
@@ -289,9 +278,6 @@ export default function WorkMaterials({ report, matReport, matTotals }) {
         {(report.cutting?.by_user || []).length > 0 && (
           <>
             <h4 style={{ margin: "18px 0 2px" }}>{t("finance.cuttingByUser")}</h4>
-            <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-              {t("finance.cuttingByUserHint")}
-            </p>
             <div className="stat-grid">
               {report.cutting.by_user.map((u) => (
                 <Stat

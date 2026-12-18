@@ -222,7 +222,6 @@ export default function Shelf({ embedded = false }) {
   return (
     <>
       {!embedded && <h1>{t("shelf.title")}</h1>}
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("shelf.hint")}</p>
 
       <div className="toolbar shelf-toolbar">
         <input
@@ -292,7 +291,6 @@ export default function Shelf({ embedded = false }) {
 
       {view === "summary" && summary && (
         <>
-          <p className="muted" style={{ fontSize: 13 }}>{t("shelf.summaryHint")}</p>
           <DataTable
             columns={summaryColumns}
             rows={summary.rows}

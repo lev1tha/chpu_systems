@@ -21,7 +21,6 @@ export default function Receivables({ revision, readOnly, onChanged, onOpenRecei
   return (
     <section className="card">
       <div className="bills-head"><h3>{t("order.waiting")}</h3></div>
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("order.waitingHint")}</p>
       {rows.slice(0, all ? undefined : 5).map((r) => (
         <div className="bills-row" key={r.id}>
           <div>

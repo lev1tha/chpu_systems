@@ -282,7 +282,6 @@ export default function StoreReceipts() {
             <div className="value" style={Number(stats.debt) > 0 ? { color: "var(--danger-ink)" } : undefined}>
               {formatMoney(stats.debt)}
             </div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{t("receipts.debtOrdersNote")}</div>
           </div>
         </div>
       )}

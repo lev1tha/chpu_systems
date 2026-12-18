@@ -8,6 +8,7 @@ import Icon from "../../components/Icon.jsx";
 import RateMatrixEditor from "../../components/RateMatrixEditor.jsx";
 import ServiceFormModal from "../../components/ServiceFormModal.jsx";
 import ServiceRecipeModal from "../../components/ServiceRecipeModal.jsx";
+import Tabs, { tabPanel } from "../../components/Tabs.jsx";
 import ThicknessCoefCard from "../../components/ThicknessCoefCard.jsx";
 import { useUI } from "../../components/UIProvider.jsx";
 import { formatNumber } from "../../utils/format.js";
@@ -38,7 +39,7 @@ function rateFields(service, t) {
 // отличается от того, как та же сумма выглядит на остальных экранах.
 const clean = (v) => (v == null || v === "" || Number.isNaN(Number(v)) ? "" : String(+Number(v)));
 
-function ServiceCard({ service, materials, onSaved }) {
+function ServiceCard({ service, materials, onSaved, open, onToggle }) {
   const { t } = useTranslation();
   const { toast } = useUI();
   const fields = rateFields(service, t);
@@ -86,8 +87,26 @@ function ServiceCard({ service, materials, onSaved }) {
     }
   }
 
+  // Свёрнутая карточка — одна строка: название, станок и ставка. Раскрывается
+  // по нажатию; открыта одна услуга за раз (2026-12-18, «разгрузить экран»).
+  const rateLine = fields
+    .map(([key, label]) => `${label}: ${formatNumber(Number(service[key]) || 0, { max: 2 })}`)
+    .join(" · ");
   return (
-    <div className="card" style={{ marginBottom: 14 }}>
+    <div className={`svc-card${open ? " open" : ""}`}>
+      <button type="button" className="svc-head" aria-expanded={open} onClick={onToggle}>
+        <span className="svc-title">
+          <span className="svc-name">{service.name}</span>
+          <span className="svc-rate">{rateLine}</span>
+        </span>
+        <span className="svc-badges">
+          {service.machine_display && <span className="badge">{service.machine_display}</span>}
+          <span className="badge">{t(`serviceKind.${service.kind}`)}</span>
+        </span>
+        <Icon name="chevron-down" size={20} className="svc-chev" />
+      </button>
+      {open && (
+      <div className="svc-body">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <Field error={errors.name} style={{ margin: 0 }}>
           <input
@@ -97,11 +116,6 @@ function ServiceCard({ service, materials, onSaved }) {
             style={{ fontWeight: 600, maxWidth: 360 }}
           />
         </Field>
-        <div className="row" style={{ gap: 6, margin: 0 }}>
-          {/* Станок — рядом с видом услуги: по нему группируется отчёт резки. */}
-          {service.machine_display && <span className="badge">{service.machine_display}</span>}
-          <span className="badge">{t(`serviceKind.${service.kind}`)}</span>
-        </div>
       </div>
       <div className="row" style={{ marginTop: 10 }}>
         {fields.map(([key, label]) => (
@@ -111,13 +125,6 @@ function ServiceCard({ service, materials, onSaved }) {
             label={label}
             required
             error={errors[key]}
-            hint={
-              key === "rate_per_pm" && service.uses_running_meter
-                ? t("pricing.ratePerPmHint")
-                : service.kind === "ENGRAVING"
-                ? t("pricing.engravingRateHint")
-                : undefined
-            }
           >
             <input
               type="number"
@@ -131,7 +138,6 @@ function ServiceCard({ service, materials, onSaved }) {
           className="grow"
           label={t("pricing.minLineService")}
           error={errors.min_line_amount}
-          hint={t("pricing.minLineServiceHint")}
         >
           <input
             type="number"
@@ -155,14 +161,6 @@ function ServiceCard({ service, materials, onSaved }) {
           />
           <span>{t("pricing.negotiable")}</span>
         </label>
-      )}
-      {form.negotiable_price && !["ENGRAVING", "WASTE"].includes(service.kind) && (
-        <p className="muted" style={{ fontSize: 12, marginTop: -4 }}>{t("pricing.negotiableHint")}</p>
-      )}
-      {/* Подсказка про отходы — одна на карточку: полей у них три, и под
-          каждым она повторялась бы трижды. */}
-      {service.uses_free_measure && (
-        <p className="muted" style={{ fontSize: 12, marginTop: -4 }}>{t("pricing.wasteRateHint")}</p>
       )}
       <div className="field">
         <label>{t("pricing.recipes")}</label>
@@ -211,6 +209,8 @@ function ServiceCard({ service, materials, onSaved }) {
       <button onClick={save} disabled={busy}>
         {t("common.save")}
       </button>
+      </div>
+      )}
     </div>
   );
 }
@@ -243,6 +243,8 @@ export default function Pricing() {
   const [rulesErr, setRulesErr] = useState({});
   const [savingR, setSavingR] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [tab, setTab] = useState("services");
+  const [openSvc, setOpenSvc] = useState(null);
 
   function loadServices() {
     api.get("/services/services/").then((r) => setServices(r.data.results));
@@ -317,17 +319,53 @@ export default function Pricing() {
           <Icon name="plus" size={16} /> {t("pricing.newService")}
         </button>
       </div>
-      <p className="muted" style={{ marginTop: 6 }}>{t("pricing.servicesOnlyHint")}</p>
 
+      <Tabs
+        id="pricing"
+        label={t("pricing.title")}
+        className="tabs-line"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { key: "services", label: t("pricing.tabServices") },
+          { key: "settings", label: t("pricing.tabSettings") },
+        ]}
+      />
+      <div {...tabPanel("pricing", tab)}>
+      {tab === "services" ? (
+        <div className="svc-list">
+
+
+      {services
+        .filter((s) => s.is_active !== false)
+        .map((s) => (
+          <ServiceCard
+            key={s.id}
+            service={s}
+            materials={materials}
+            onSaved={loadServices}
+            open={openSvc === s.id}
+            onToggle={() => setOpenSvc(openSvc === s.id ? null : s.id)}
+          />
+        ))}
+
+      {services.filter((s) => s.is_active !== false).length === 0 && (
+        <div className="card">
+          <p className="muted" style={{ margin: 0 }}>{t("pricing.noServices")}</p>
+        </div>
+      )}
+        </div>
+      ) : (
+        <div className="pricing-settings">
       {/* Master wage % — admin only, hidden from cashiers */}
       <div className="card" style={{ marginBottom: 14 }}>
+        <h3 style={{ marginTop: 0 }}>{t("pricing.masterCommission")}</h3>
         <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
-          <Field className="grow" style={{ margin: 0 }} label={t("pricing.masterCommission")}>
+          <Field className="grow" style={{ margin: 0 }} aria-label={t("pricing.masterCommission")}>
             <input type="number" inputMode="decimal" value={commission} onChange={(e) => setCommission(e.target.value)} />
           </Field>
           <button onClick={saveCommission} disabled={savingC}>{t("common.save")}</button>
         </div>
-        <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>{t("pricing.masterCommissionHint")}</p>
       </div>
 
       <div className="card" style={{ marginBottom: 14 }}>
@@ -337,7 +375,6 @@ export default function Pricing() {
             className="grow"
             label={t("pricing.minLine")}
             error={rulesErr.min_line_amount}
-            hint={t("pricing.minLineHint")}
           >
             <input
               type="number"
@@ -351,7 +388,6 @@ export default function Pricing() {
             className="grow"
             label={t("pricing.urgency")}
             error={rulesErr.urgency_percent}
-            hint={t("pricing.urgencyHint")}
           >
             <input
               type="number"
@@ -362,16 +398,15 @@ export default function Pricing() {
             />
           </Field>
         </div>
-        <p className="muted" style={{ fontSize: 12 }}>{t("pricing.rulesOrder")}</p>
         <div className="row" style={{ alignItems: "flex-start" }}>
-          <Field className="grow" label={t("pricing.minMode")} hint={t(`pricing.minModeHint_${rules.min_mode}`)}>
+          <Field className="grow" label={t("pricing.minMode")}>
             <select value={rules.min_mode} onChange={(e) => setRules({ ...rules, min_mode: e.target.value })}>
               {["PART", "WORK", "ORDER"].map((m) => (
                 <option key={m} value={m}>{t(`pricing.minMode_${m}`)}</option>
               ))}
             </select>
           </Field>
-          <Field className="grow" label={t("pricing.roundingMode")} hint={t(`pricing.roundingHint_${rules.rounding_mode}`)}>
+          <Field className="grow" label={t("pricing.roundingMode")}>
             <select value={rules.rounding_mode} onChange={(e) => setRules({ ...rules, rounding_mode: e.target.value })}>
               {["LINE", "ORDER"].map((m) => (
                 <option key={m} value={m}>{t(`pricing.rounding_${m}`)}</option>
@@ -379,46 +414,39 @@ export default function Pricing() {
             </select>
           </Field>
         </div>
-        <h4 style={{ margin: "8px 0 4px" }}>{t("pricing.limitsTitle")}</h4>
+        <button onClick={saveRules} disabled={savingR}>{t("common.save")}</button>
+      </div>
+      <div className="card" style={{ marginBottom: 14 }}>
+        <h3 style={{ marginTop: 0 }}>{t("pricing.limitsTitle")}</h3>
         <div className="row" style={{ alignItems: "flex-start" }}>
-          <Field className="grow" label={t("pricing.confirmLine")} error={rulesErr.confirm_line_total} hint={t("pricing.confirmLineHint")}>
+          <Field className="grow" label={t("pricing.confirmLine")} error={rulesErr.confirm_line_total}>
             <input type="number" inputMode="decimal" min="0" value={rules.confirm_line_total}
               onChange={(e) => setRules({ ...rules, confirm_line_total: e.target.value })} />
           </Field>
-          <Field className="grow" label={t("pricing.staffCap")} error={rulesErr.staff_line_cap} hint={t("pricing.staffCapHint")}>
+          <Field className="grow" label={t("pricing.staffCap")} error={rulesErr.staff_line_cap}>
             <input type="number" inputMode="decimal" min="0" value={rules.staff_line_cap}
               onChange={(e) => setRules({ ...rules, staff_line_cap: e.target.value })} />
           </Field>
-          <Field className="grow" label={t("pricing.staffFloor")} error={rulesErr.staff_min_price_percent} hint={t("pricing.staffFloorHint")}>
+          <Field className="grow" label={t("pricing.staffFloor")} error={rulesErr.staff_min_price_percent}>
             <input type="number" inputMode="decimal" min="0" max="100" value={rules.staff_min_price_percent}
               onChange={(e) => setRules({ ...rules, staff_min_price_percent: e.target.value })} />
           </Field>
           {/* Предупреждение, а не запрет (CALC-08, S3): по умолчанию 50 %. */}
-          <Field className="grow" label={t("pricing.staffWarn")} error={rulesErr.staff_price_warn_percent} hint={t("pricing.staffWarnHint")}>
+          <Field className="grow" label={t("pricing.staffWarn")} error={rulesErr.staff_price_warn_percent}>
             <input type="number" inputMode="decimal" min="0" max="100" value={rules.staff_price_warn_percent}
               onChange={(e) => setRules({ ...rules, staff_price_warn_percent: e.target.value })} />
           </Field>
-          <Field className="grow" label={t("pricing.debtWarnDays")} error={rulesErr.debt_warn_days} hint={t("pricing.debtWarnDaysHint")}>
+          <Field className="grow" label={t("pricing.debtWarnDays")} error={rulesErr.debt_warn_days}>
             <input type="number" inputMode="numeric" min="0" step="1" value={rules.debt_warn_days}
               onChange={(e) => setRules({ ...rules, debt_warn_days: e.target.value })} />
           </Field>
         </div>
         <button onClick={saveRules} disabled={savingR}>{t("common.save")}</button>
       </div>
-
       <ThicknessCoefCard />
-
-      {services
-        .filter((s) => s.is_active !== false)
-        .map((s) => (
-          <ServiceCard key={s.id} service={s} materials={materials} onSaved={loadServices} />
-        ))}
-
-      {services.filter((s) => s.is_active !== false).length === 0 && (
-        <div className="card">
-          <p className="muted" style={{ margin: 0 }}>{t("pricing.noServices")}</p>
         </div>
       )}
+      </div>
 
       {creating && <ServiceFormModal onClose={() => setCreating(false)} onSaved={loadServices} />}
     </>

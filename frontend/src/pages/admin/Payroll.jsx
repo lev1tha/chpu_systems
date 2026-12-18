@@ -114,7 +114,6 @@ export default function Payroll() {
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end", gap: 12 }}>
         <div>
           <h1 style={{ margin: 0 }}>{t("payroll.title")}</h1>
-          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13, maxWidth: "70ch" }}>{t("payroll.hint")}</p>
         </div>
         <MonthPicker value={{ year: period.year, month: period.month || now.getMonth() + 1 }} onChange={setPeriod} />
       </div>
@@ -275,7 +274,6 @@ export default function Payroll() {
           {data.unassigned.length > 0 && (
             <div className="card" style={{ marginTop: 14 }}>
               <h4 style={{ margin: "0 0 4px" }}>{t("payroll.unassignedTitle")}</h4>
-              <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("payroll.unassignedHint")}</p>
               {data.unassigned.map((u) => (
                 <div className="crow" key={u.work}>
                   <span className="k">{t(`payroll.work_${u.work}`)}</span>
@@ -284,7 +282,6 @@ export default function Payroll() {
               ))}
             </div>
           )}
-          <p className="muted" style={{ fontSize: 12, marginTop: 12, maxWidth: "80ch" }}>{t("payroll.footnote")}</p>
         </>
       )}
 
@@ -375,7 +372,6 @@ function Breakdown({ r, t, readOnly, onRules, onRemovePayment, onRemoveAdjustmen
           <div className="crow">
             <span className="k">
               {t("payroll.carryIn")}
-              <div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>{t("payroll.carryInHint")}</div>
             </span>
             <span style={{ color: "var(--danger-ink)" }}>− {som(r.carry_in)}</span>
           </div>

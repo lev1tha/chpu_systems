@@ -83,7 +83,6 @@ export default function SuppliersPanel({ canWrite, openId, onOpenSupply, onChang
 
   return (
     <>
-      <p className="muted" style={{ fontSize: 13, marginTop: 0, maxWidth: "70ch" }}>{t("suppliers.hint")}</p>
       <div className="stat-grid" style={{ margin: "14px 0" }}>
         <div className="stat">
           <div className="label">{t("suppliers.statOwe")}</div>
@@ -336,7 +335,6 @@ function OpeningDebtModal({ supplier, onClose, onDone }) {
         </>
       }
     >
-      <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{t("suppliers.openingHint")}</p>
       <Field label={t("suppliers.openingAmount")}>
         <input type="number" step="any" inputMode="decimal" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} />
       </Field>

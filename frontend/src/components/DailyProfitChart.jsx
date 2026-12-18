@@ -116,11 +116,6 @@ export default function DailyProfitChart({ year: propYear, month: propMonth, rel
           </button>
         </div>
       </div>
-      {/* Что именно на графике — прямо под заголовком, а не мелким текстом
-          в самом низу карточки, где это никто не читает. */}
-      <p className="muted" style={{ fontSize: 13, margin: "2px 0 14px" }}>
-        {t("finance.dailySubtitle")}
-      </p>
 
       {failed ? (
         <LoadError onRetry={loadDaily} />
@@ -244,9 +239,6 @@ export default function DailyProfitChart({ year: propYear, month: propMonth, rel
               </strong>
             </span>
           </div>
-          <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>
-            {t("finance.dailyHint")}
-          </p>
         </>
       )}
     </div>

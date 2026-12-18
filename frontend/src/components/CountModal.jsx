@@ -112,7 +112,6 @@ export default function CountModal({ material, onClose, onDone }) {
       )}>
       {!material && (
         <>
-          <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{t("stock4.countHint")}</p>
           <input className="search" type="search" aria-label={t("common.search")} placeholder={t("common.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
         </>
       )}

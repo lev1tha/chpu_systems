@@ -38,7 +38,7 @@ function ReceiveOrder({ order, onClose, onSaved }) {
   return (
     <Modal title={t("bills.receiveTitle", { n: order.label })} onClose={onClose}
       footer={<button type="button" className="op-save" disabled={busy || bad} onClick={save}>{busy ? t("common.loading") : t("supplies.postPlain")}</button>}>
-      <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{order.supplier_name} · {t("bills.receiveHint")}</p>
+      <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{order.supplier_name}</p>
       {order.lines.map((l, i) => (
         <div className="count-row" key={i}>
           <div className="count-name"><strong>{l.name}</strong><span className="muted">{t("stock4.ordered", { n: formatNumber(l.quantity, { max: 3 }) })} {unit(l)}</span></div>

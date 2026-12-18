@@ -92,7 +92,6 @@ export default function TaxSettings({ rates, onReload, revision, readOnly, onCha
 
   return (
     <div>
-      <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("taxRates.hint")}</p>
       {rates && !list.length && <p className="muted">{t("taxRates.empty")}</p>}
       {[...list].reverse().map((rate) => (
         <div key={rate.id} className="crow" style={{ borderBottom: "1px solid var(--hairline)" }}>
@@ -132,7 +131,6 @@ export default function TaxSettings({ rates, onReload, revision, readOnly, onCha
             <button type="button" disabled={busy} onClick={save}>{t("common.save")}</button>
             <button type="button" className="secondary" onClick={() => setDraft(null)}>{t("common.cancel")}</button>
           </div>
-          <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>{t("taxRates.basisHint")}</p>
         </>
       )}
       {log.length > 0 && (

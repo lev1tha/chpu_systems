@@ -60,7 +60,6 @@ export default function Approvals() {
   return (
     <>
       <h1>{t("approve.title")}</h1>
-      <p className="muted" style={{ maxWidth: "62ch" }}>{t(isInvestor ? "approve.hintInvestor" : "approve.hintStaff")}</p>
       <Segmented label={t("approve.title")} value={view} onChange={setView}
         options={[{ key: "PENDING", label: t("approve.pending") }, { key: "done", label: t("approve.history") }]} />
       {rows === null && <p className="muted">{t("common.loading")}</p>}

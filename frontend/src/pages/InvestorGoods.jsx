@@ -22,7 +22,6 @@ export default function InvestorGoods() {
   return (
     <>
       <h1>{t("approve.goodsTitle")}</h1>
-      <p className="muted">{t("approve.goodsHint")}</p>
       {rows === null && <p className="muted">{t("common.loading")}</p>}
       <div className="bill-list">
         {(rows || []).map((s) => (

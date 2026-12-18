@@ -93,7 +93,6 @@ export default function ClientPricesSection({ clientId, canEdit }) {
   return (
     <div className="field" style={{ marginTop: 14 }}>
       <label>{t("clientPrices.title")}</label>
-      <p className="muted" style={{ fontSize: 12, margin: "0 0 6px" }}>{t("clientPrices.hint")}</p>
       {rows.map((r) => (
         <div className="crow" key={r.id} style={{ fontSize: 13 }}>
           <span>

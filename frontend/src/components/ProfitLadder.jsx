@@ -41,7 +41,6 @@ export default function ProfitLadder({ pnl }) {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3 style={{ marginBottom: 2 }}>{t("ladder.title")}</h3>
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("ladder.hint")}</p>
       {steps.map(([key, label, value, isTotal, margin, optional]) => {
         if (optional && Math.round(Number(value) || 0) === 0) return null;
         const v = Number(value) || 0;

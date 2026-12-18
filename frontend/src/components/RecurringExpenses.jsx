@@ -94,7 +94,6 @@ export default function RecurringExpenses({ kinds, readOnly, onChanged }) {
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>{t("recurring.title")}</h3>
-      <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("recurring.hint")}</p>
       {rows === null ? (
         <p className="muted">{t("common.loading")}</p>
       ) : rows.length === 0 ? (
@@ -173,11 +172,10 @@ export default function RecurringExpenses({ kinds, readOnly, onChanged }) {
             <Field className="grow" label={t("recurring.from")}>
               <input type="month" value={form.start_month} onChange={(e) => setForm({ ...form, start_month: e.target.value })} />
             </Field>
-            <Field className="grow" label={t("recurring.until")} hint={t("recurring.untilHint")}>
+            <Field className="grow" label={t("recurring.until")}>
               <input type="month" value={form.until_month} onChange={(e) => setForm({ ...form, until_month: e.target.value })} />
             </Field>
           </div>
-          <p className="muted" style={{ fontSize: 12 }}>{t("recurring.formHint")}</p>
         </Modal>
       )}
     </div>

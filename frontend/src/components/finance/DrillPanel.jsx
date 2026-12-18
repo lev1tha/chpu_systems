@@ -98,7 +98,7 @@ export default function DrillPanel({ target, period, onClose, onOpenLink, canOpe
               </button>
             )}
             <div className="drill-total"><span>{t("fin3.total")}</span><span>{num(data.amount)}</span></div>
-            <p className="muted drill-note">{data.exact ? t("fin3.drillExact") : t("fin3.drillRest")}</p>
+            {!data.exact && <p className="muted drill-note">{t("fin3.drillRest")}</p>}
           </>
         )}
       </aside>

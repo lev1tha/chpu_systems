@@ -79,7 +79,6 @@ export default function SupplyReturnModal({ supply, materialId, onClose, onDone 
         </>
       }
     >
-      <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{t("supplyReturn.hint")}</p>
       {closed && (
         <p role="note" style={{ fontSize: 13, marginTop: 0 }}>
           <strong>{t("supplyReturn.closedHint")}</strong>

@@ -64,7 +64,6 @@ export default function InvestorSales() {
   return (
     <>
       {head}
-      <p className="muted">{t("invSales.hint")}</p>
       <div className="fin-stack">
         {failed && <p className="fin-alert">{t("invSales.stale")}</p>}
         <p className={data.today.receipts ? "fin-ok" : "fin-alert"} role="status"><strong>{status}</strong> {ago}</p>
@@ -87,7 +86,6 @@ export default function InvestorSales() {
                 </button>
               ))}
             </div>
-            <p className="muted" style={{ fontSize: 13, margin: "10px 0 0" }}>{t("invSales.byDayHint")}</p>
           </section>
           <section className="card">
             <h3>{t("invSales.recent")}</h3>

@@ -41,8 +41,6 @@ const MANUAL_ARTICLES = {
   IN: ["DEPOSIT", "LOAN_IN", "DIVIDEND_IN", "TRANSFER", "OPENING", "OTHER"],
   OUT: ["OWNER_OUT", "LOAN_OUT", "TRANSFER", "OPENING", "OTHER"],
 };
-// Подсказка под выбранной статьёй — там, где её легко перепутать.
-const ARTICLE_HINTS = ["LOAN_OUT", "TRANSFER", "OPENING"];
 
 // Значение, которое «успокаивается»: поиск по книге уходит на сервер, когда
 // человек перестал печатать, а не на каждую букву.
@@ -336,9 +334,6 @@ export default function Cash() {
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end", gap: 12 }}>
         <div>
           <h1 style={{ margin: 0 }}>{t("cash.title")}</h1>
-          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13, maxWidth: "62ch" }}>
-            {t("cash.hint")}
-          </p>
         </div>
         <MonthPicker value={period} onChange={setPeriod} />
       </div>
@@ -493,12 +488,6 @@ export default function Cash() {
               </select>
             </Field>
           </div>
-          {ARTICLE_HINTS.includes(entry.article) && (
-            <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t(`cash.hint_${entry.article}`)}</p>
-          )}
-          {entry.kind === "OUT" && (
-            <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("cash.expensesViaFinance")}</p>
-          )}
           {/* Расход «Прочее» уменьшает кассу, но в ОПиУ не попадает (G1-N1): если
               это аренда, расходники или зарплата — проводить надо тратой. */}
           {entry.kind === "OUT" && entry.article === "OTHER" && (
@@ -532,7 +521,6 @@ export default function Cash() {
               onChange={(e) => setEntry({ ...entry, note: e.target.value })}
             />
           </Field>
-          <p className="muted" style={{ fontSize: 12 }}>{t("cash.manualHint")}</p>
         </Modal>
       )}
 
@@ -548,8 +536,7 @@ export default function Cash() {
             </>
           }
         >
-          <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("cash.countHint")}</p>
-          <Field label={t("cashBook.countDate")} hint={t("cashBook.countDateHint")}>
+          <Field label={t("cashBook.countDate")}>
             <input type="date" value={counting.happened_on} max={today()}
               onChange={(e) => setCounting({ ...counting, happened_on: e.target.value })} />
           </Field>

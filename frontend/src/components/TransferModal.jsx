@@ -91,7 +91,6 @@ export default function TransferModal({ material, sites, onClose, onDone }) {
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("stock2.transferHint")}</p>
       {here.length > 0 && (
         <p style={{ fontSize: 13 }}>
           {here.map((row, i) => (

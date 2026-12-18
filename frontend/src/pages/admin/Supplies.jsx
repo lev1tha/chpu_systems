@@ -352,7 +352,6 @@ export default function Supplies({ view = "docs", onChanged }) {
             </>
           )}
 
-              <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>{t("supplies.editHint")}</p>
             </details>
           )}
         </Modal>

@@ -75,9 +75,11 @@ export default function OpeningCash({ info, period, onClose, onSaved }) {
         ))}
       </div>
       <div className="crow mat-result"><strong>{t("fin3.total")}</strong><strong>{som(total)}</strong></div>
-      <p className={info.has_history ? "fin-alert" : "fin-info"} style={{ marginTop: 12 }}>
-        {info.has_history ? t("fin3.openingOverride", { date: formatDate(info.as_of) }) : t("fin3.openingFirst")}
-      </p>
+      {info.has_history && (
+        <p className="fin-alert" style={{ marginTop: 12 }}>
+          {t("fin3.openingOverride", { date: formatDate(info.as_of) })}
+        </p>
+      )}
     </Modal>
   );
 }

@@ -104,14 +104,11 @@ export default function ServiceFormModal({ onClose, onSaved }) {
       {isCutting && (
         <Field label={t("pricing.machine")}>
           {(a) => (
-            <>
             <select {...a} value={form.machine} onChange={(e) => setForm({ ...form, machine: e.target.value })}>
             {MACHINES.map((m) => (
               <option key={m} value={m}>{t(`machine.${m}`)}</option>
             ))}
           </select>
-            <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("pricing.machineHint")}</p>
-            </>
           )}
         </Field>
       )}
@@ -125,17 +122,8 @@ export default function ServiceFormModal({ onClose, onSaved }) {
             onChange={(e) => setForm({ ...form, rates: { ...form.rates, [key]: e.target.value } })}
             placeholder="0"
           />
-          {isCutting && (
-            <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("pricing.ratePerPmHint")}</p>
-          )}
-          {form.kind === "ENGRAVING" && (
-            <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("pricing.engravingRateHint")}</p>
-          )}
         </div>
       ))}
-      {form.kind === "WASTE" && (
-        <p className="muted" style={{ fontSize: 12, margin: "-8px 0 0" }}>{t("pricing.wasteRateHint")}</p>
-      )}
     </Modal>
   );
 }

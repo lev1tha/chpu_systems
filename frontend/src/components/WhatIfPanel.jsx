@@ -47,8 +47,7 @@ export default function WhatIfPanel({ year }) {
       <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--accent-ink)" }}>
         {t("whatIf.title")}
       </summary>
-      <p className="muted" style={{ fontSize: 13, margin: "8px 0 10px" }}>{t("whatIf.hint")}</p>
-      <div className="row" style={{ gap: 10, alignItems: "flex-end", flexWrap: "wrap", margin: 0 }}>
+      <div className="row" style={{ gap: 10, alignItems: "flex-end", flexWrap: "wrap", margin: "8px 0 0" }}>
         <Field style={{ margin: 0, width: 190 }} label={t("whatIf.price")}>
           <input type="number" step="any" value={price} onChange={(e) => setPrice(e.target.value)} />
         </Field>
@@ -89,7 +88,6 @@ export default function WhatIfPanel({ year }) {
               })}
             </p>
           )}
-          <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>{t("whatIf.assumptions")}</p>
         </>
       )}
     </details>

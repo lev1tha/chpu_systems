@@ -142,7 +142,7 @@ export default function Finance() {
       <div className="fin-head">
         <div>
           <h1>{t("nav.finance")}</h1>
-          <p className="muted">{periodLabel(code)} · {t("fin3.allClickable")}</p>
+          <p className="muted">{periodLabel(code)}</p>
         </div>
         <div className="fin-head-actions">
           <PeriodSelect value={code} onChange={setCode} />

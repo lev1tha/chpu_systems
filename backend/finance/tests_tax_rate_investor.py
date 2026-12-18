@@ -51,16 +51,13 @@ class TaxRateChangeTests(PnlCase):
             self.client.force_authenticate(User.objects.create_user(username=role, password="x", role=role))
             self.assertEqual(self.client.patch(f"{RATES}{self.october.pk}/", {"rate": "1"}, format="json").status_code, 403)
 
-    def test_investor_reads_old_and_new_rate_before_agreeing(self):
+    def test_rate_changes_at_once_and_investor_sees_it_in_history(self):
+        """Налог не ждёт согласия (D-260), но инвестор видит изменение в журнале."""
         investor = User.objects.create_user(username="inv", password="x", role=User.Role.INVESTOR)
         r = self.client.patch(f"{RATES}{self.october.pk}/", {"rate": "0.5"}, format="json")
-        self.assertEqual(r.status_code, 202, r.content)
-        self.assertEqual(TaxRate.rate_for(OCT), D("4"))
-        self.client.force_authenticate(investor)
-        pk = r.json()["approval"]
-        self.assertIn("4 % → 0,5 %", self.client.get(f"/api/approvals/{pk}/").data["summary"])
-        self.assertEqual(self.client.post(f"/api/approvals/{pk}/approve/").data["status"], "APPROVED")
+        self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(TaxRate.rate_for(OCT), D("0.5"))
+        self.client.force_authenticate(investor)
         self.assertEqual(self.client.get(RATES).data[0]["rate"], "0.50")
         rows = self.client.get("/api/audit/logs/", {"kind": "tax"}).data["results"]
         self.assertEqual([(x["username"], x["action"]) for x in rows],

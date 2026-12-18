@@ -137,7 +137,7 @@
     "materialProfitHint": "Sales minus what the material cost us (the purchase price of the lot it came from, as of the sale). Profit here is before rent, wages and other costs.",
     "materialProfitFormula": "sold {{revenue}} − cost {{cost}}",
     "outOfStockSub": "out of stock: {{n}}",
-    "cogsAside": "For reference: cost of sales (not in “Expenses” — it comes before gross profit)",
+    "cogsAside": "Cost of goods sold",
     "clientMaterialsHint": "All orders of the period except cancelled and returned lines — the same basis as “Material sold for”, and the table adds up to it. Orders with no name are gathered in the “No client” row.",
     "assetHint": "At the purchase prices of the lots the material has not left yet.",
     "materialSalesTitle": "What each material brought in",
@@ -246,6 +246,8 @@
     "MM": "mm"
   },
   "pricing": {
+    "tabServices": "Services",
+    "tabSettings": "Price settings",
     "title": "Pricing & services",
     "basePrice": "Base price",
     "paperMarkup": "Paper markup, %",
@@ -546,6 +548,7 @@
     "repeatIgnored": "This operation was already recorded — the repeat was ignored"
   },
   "checkout": {
+    "outOfStockGroup": "Out of stock: {{count}}",
     "outOfStock": "Out of stock",
     "stockLeft": "Stock:",
     "title": "New sale",
@@ -612,16 +615,13 @@
     "cutMachine": "Machine",
     "changeHint": "Stays owed to the client until handed over — visible in Receipts and on the client card.",
     "modeCurve": "Curve length",
-    "modeSide": "One side",
     "modeSqm": "Square metre",
     "modePiece": "By piece",
     "piecePriceLabel": "Price per {{unit}}, som",
     "modePieceNoPrice": "This material has no per-sheet price — selling it whole is unavailable. Set it in Stock → «Edit».",
     "modePieceHint": "Sold as a whole {{unit}} at the per-piece price. Cutting can be added as a separate line.",
     "modeCurveHint": "Contour cut: the master enters the curve length. Price = material (area) + work (running m × rate).",
-    "modeSideHint": "Straight cut: only one side — “Length” — counts as work. Price = material (area) + work (running m × rate).",
     "modeSqmHint": "Material by area only, no cutting work.",
-    "sideAuto": "One side goes into the cut — “Length”: {{value}} running m",
     "perPieceShort": "som/{{unit}}",
     "hasChange": "Client has change from earlier orders: {{sum}} som",
     "changeApplied": "{{sum}} som will cover part of this order — {{left}} som left to pay.",
@@ -724,7 +724,7 @@
       "shelfShort": "There are fewer pieces on the shelf than entered."
     },
     "urgent": "Rush",
-    "urgentOff": "No rush surcharge is set — an admin sets it in “Prices & services”.",
+    "urgentOff": "No rush surcharge set",
     "discount": "Order discount, %",
     "discountFromClient": "From the client card: {{n}} %. Empty — use it; 0 — remove it.",
     "discountAdminHint": "A discount for this order only. Empty — none.",
@@ -742,6 +742,24 @@
     "invoice": "On invoice"
   },
   "receipts": {
+    "lastOrder": "last {{date}}",
+    "receiptsShort": "receipts",
+    "boughtFor": "bought",
+    "noDebt": "none",
+    "payAllDebt": "Pay off debt {{sum}}",
+    "onlyThisClient": "Only their receipts as a list",
+    "viewLabel": "How to show receipts",
+    "viewPeople": "By client",
+    "viewList": "As a list",
+    "foundPeople": "Clients: {{count}}",
+    "more": "More",
+    "sortDebt": "Debts first",
+    "sortNew": "Newest first",
+    "sortTotal": "Largest first",
+    "clientOrders": "Show all orders of this client",
+    "ordersCount": "receipts: {{count}}",
+    "allClients": "All clients",
+    "found": "Receipts found: {{count}}",
     "title": "Receipts",
     "number": "Number",
     "status": "Status",
@@ -2154,6 +2172,7 @@
     "no": "No"
   },
   "checkout2": {
+    "fromQuoteShort": "Order from a quote",
     "parts": "Parts, pcs",
     "partsHint": "Sizes and cut length are for ONE part; the area and the work are multiplied by the number of parts.",
     "passes": "Passes",
@@ -2250,7 +2269,7 @@
     "group_other": "Other",
     "unallocated": "Not allocated to lines: {{sum}} (manual adjustments or rounding).",
     "shareOn": "The master's share is subtracted from the margin (setting in Finance → Payroll and margin).",
-    "shareOff": "The master's share is not in the margin — pay is a separate expense (payroll).",
+    "shareOff": "Master share not deducted from margin",
     "shelfFrom": "from shelf: {{name}} ({{n}} pcs)",
     "shelfUnlinked": "not from shelf"
   },
@@ -3362,8 +3381,8 @@
   },
   "approve": {
     "title": "Approvals",
-    "hintInvestor": "Stock and finance changes take effect after you agree. Sales go ahead without it.",
-    "hintStaff": "These stock and finance changes await the investor. Nothing changes in the system until they agree.",
+    "hintInvestor": "Stock purchases and supplier payments take effect after you agree. Everything else goes ahead at once and shows in the Activity log.",
+    "hintStaff": "These purchases and supplier payments await the investor. Nothing changes in the system until they agree.",
     "pending": "Awaiting decision",
     "history": "History",
     "none": "Nothing is waiting.",
@@ -3426,7 +3445,7 @@
           "Read what is being changed and check the amounts.",
           "Press “$t(approve.yes)” or “$t(approve.no)”. When rejecting, say what is wrong."
         ],
-        "note": "Nothing changes in the system until you approve. Sales do not need your approval."
+        "note": "Only stock purchases and supplier payments wait for your consent. Everything else goes ahead at once — see it in «$t(nav.audit)» and «$t(nav.cash)»."
       },
       "goods": {
         "title": "See what was bought with your money",
@@ -3440,8 +3459,8 @@
         "title": "Make a sale",
         "steps": [
           "Open “$t(nav.checkout)” and press the material.",
-          "Choose how you sell: “$t(checkout.modeSide)” for an ordinary cut, “$t(checkout.modePiece)” for a whole sheet.",
-          "Enter the size in metres and press “$t(common.add)”.",
+          "Choose how you sell: «$t(checkout.modeCurve)» for a cut, «$t(checkout.modePiece)» for a whole sheet.",
+          "Enter the size in metres and the cut length. At the bottom pick the machine — CNC or laser — and press «$t(common.add)».",
           "On the right, enter the client's name and phone and choose the payment method.",
           "Enter how much they pay now. “$t(checkout.payFull)” fills in the total.",
           "Press “$t(checkout.submit)”."
@@ -3610,7 +3629,7 @@
           "Click “$t(taxRates.change)”, enter the percentage and the month it applies from.",
           "Click “$t(common.save)”."
         ],
-        "note": "Past months keep the old rate. If it was entered wrong, correct it with the pencil. If there is an investor, the new rate takes effect after they agree."
+        "note": "Past months keep the old rate. If it was recorded wrong, fix it with the pencil."
       },
       "taxSeen": {
         "title": "See the tax rate and who changed it",
@@ -3697,7 +3716,7 @@
       },
       "waiting": {
         "t": "A change did not appear at once",
-        "d": "If an investor is connected, it waits for their approval. See “$t(nav.approvals)”."
+        "d": "Stock purchases and supplier payments wait for the investor’s consent, if one is connected. See «$t(nav.approvals)»."
       },
       "noStock": {
         "t": "The material is there but cannot be sold",

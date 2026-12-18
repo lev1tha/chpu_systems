@@ -89,7 +89,6 @@ export default function RepriceModal({ types, onClose, onDone }) {
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("stock2.repriceHint")}</p>
       <div className="row">
         <Field className="grow" label={t("stock2.percent")}>
           <input type="text" inputMode="decimal" autoFocus value={percent} placeholder="10"

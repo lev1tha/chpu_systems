@@ -155,10 +155,6 @@ export default function Login() {
           </button>
         </div>
 
-        <p className="muted" style={{ fontSize: 13, marginTop: -6, marginBottom: 12 }}>
-          {t("login.tabsHint")}
-        </p>
-
         {mode === "staff" ? (
           <form onSubmit={onStaff}>
             <Field label={t("common.username")} required error={fieldErr.username}>
@@ -190,7 +186,6 @@ export default function Login() {
                   label={t("clients.phone")}
                   required
                   error={fieldErr.phone}
-                  hint={t("login.clientHint")}
                 >
                   <input
                     type="tel"

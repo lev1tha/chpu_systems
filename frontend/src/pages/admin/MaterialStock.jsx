@@ -114,7 +114,6 @@ export default function MaterialStock({ embedded = false }) {
           {t("finance.downloadCsv")}
         </button>
       </div>
-      <p className="muted" style={{ fontSize: 13 }}>{t("stockSheet.hint")}</p>
 
       {loading ? (
         <p className="muted">{t("common.loading")}</p>

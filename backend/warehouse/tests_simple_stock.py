@@ -242,16 +242,13 @@ class CountTests(Simple):
         self.m.refresh_from_db()
         self.assertEqual(self.m.quantity, SHEET * 8)
 
-    def test_after_consent_the_found_difference_is_applied(self):
-        """Насчитали 9 из 10, пока инвестор думал — продали 2: остаётся 7, а не 9."""
-        osh = User.objects.create_user(username="osh", password="x", role=User.Role.INVESTOR)
-        self.post(COUNT, {"rows": [{"material": self.m.id, "counted_sheets": "9", "expected": str(SHEET * 10)}]}, 202, user=self.keeper)
+    def test_count_does_not_wait_for_the_investor(self):
+        """Пересчёт склада проходит сразу и при активном инвесторе (D-260)."""
+        User.objects.create_user(username="osh", password="x", role=User.Role.INVESTOR)
+        self.post(COUNT, {"rows": [{"material": self.m.id, "counted_sheets": "9", "expected": str(SHEET * 10)}]}, 200, user=self.keeper)
         self.m.refresh_from_db()
-        self.assertEqual(self.m.quantity, SHEET * 10)
-        self.sell(2)
-        self.post(f"/api/approvals/{ApprovalRequest.objects.get().pk}/approve/", {}, user=osh)
-        self.m.refresh_from_db()
-        self.assertEqual(self.m.quantity, SHEET * 7)
+        self.assertEqual(self.m.quantity, SHEET * 9)
+        self.assertFalse(ApprovalRequest.objects.exists())
         self.assertWhole()
 
     def test_accountant_does_not_count(self):

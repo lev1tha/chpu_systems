@@ -52,7 +52,6 @@ export default function CancelPaymentModal({ receipt, payment, onClose, onDone, 
       <p style={{ marginTop: -6 }}>
         {t("payCancel.ask", { amount: formatMoney(payment.amount), date: formatDate(payment.paid_on) })}
       </p>
-      <p className="muted" style={{ fontSize: 13 }}>{hint || t("payCancel.hint")}</p>
       <Field label={t("payCancel.reason")} optional optionalLabel={t("common.optional")}>
         <input
           value={reason}

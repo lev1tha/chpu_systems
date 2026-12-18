@@ -64,7 +64,6 @@ export default function FinanceStatement({ kind }) {
 
   const meta = META[kind];
   const title = t(meta.title);
-  const hint = t(meta.hint);
 
   return (
     <>
@@ -97,8 +96,6 @@ export default function FinanceStatement({ kind }) {
           <button className="secondary" onClick={exportPeriod}>{t("statements.exportPeriod")}</button>
         </span>
       </div>
-      <p className="muted" style={{ fontSize: 13, margin: "8px 0 0" }}>{hint}</p>
-      <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("statements.currencyNote")}</p>
       {data ? (
         <>
           <StatementTable data={data} kind={meta.rows} showQuarters={quarters} />
@@ -114,7 +111,6 @@ export default function FinanceStatement({ kind }) {
       ) : (
         <p className="muted" style={{ marginTop: 12 }}>{t("common.loading")}</p>
       )}
-      <p className="muted" style={{ fontSize: 12, margin: "10px 0 0" }}>{t("statements.exportHint")}</p>
     </div>
     {kind === "pnl" && <WhatIfPanel year={year} />}
     </>

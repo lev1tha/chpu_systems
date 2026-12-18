@@ -146,27 +146,25 @@ function ruledTotal(line, rules) {
 // Бишкеке вечером показывал бы завтрашний день.
 const todayStr = () => new Date().toLocaleDateString("sv-SE");
 
-// Четыре способа продать материал по кв.м — так их называет заказчик.
+// Три способа продать материал по кв.м — так их называет заказчик.
 // Раньше вкладок было две («отрезать кусок» и «весь лист»), и в первую из них
 // были свалены три разных случая: фигурный рез, обычный рез и продажа площади
 // без реза. Отличались они только тем, что мастер вписывал (или не вписывал) в
 // поле погонных метров, — то есть не отличались ничем, что видно в кассе.
-//   CURVE — фигурный рез: длину кривой вводит мастер;
-//   SIDE  — обычный рез: в работу идёт ОДНА сторона, «Длина»;
+//   CURVE — рез: длину реза в пог.м вводит мастер;
 //   SQM   — только материал по площади, работы реза нет;
 //   PIECE — лист/рулон целиком по цене за штуку.
-const MODES = ["SIDE", "CURVE", "SQM", "PIECE"];
+// Режим «одна сторона» (длина реза = «Длина» куска) убран по просьбе
+// заказчика (D-261): клиенты ему удивлялись, а метры всё равно вписывают.
+const MODES = ["CURVE", "SQM", "PIECE"];
 // Режимы, где материал считается по площади куска (нужны ширина и длина).
-const AREA_MODES = ["SIDE", "CURVE", "SQM"];
+const AREA_MODES = ["CURVE", "SQM"];
 // Режимы с работой реза.
-const CUT_MODES = ["SIDE", "CURVE"];
+const CUT_MODES = ["CURVE"];
 
-// Длина реза в погонных метрах для режима. У обычного реза она НЕ вводится:
-// это одна сторона куска — та, что вписана в «Длину».
+// Длина реза в погонных метрах — её вписывает мастер.
 function runMetersFor(cut) {
-  if (cut.mode === "SIDE") return Number(cut.length) || 0;
-  if (cut.mode === "CURVE") return Number(cut.running_meters) || 0;
-  return 0;
+  return cut.mode === "CURVE" ? Number(cut.running_meters) || 0 : 0;
 }
 
 /** Строки прошлого заказа → строки корзины: «сделать как в прошлый раз».
@@ -544,6 +542,7 @@ export default function Checkout() {
   const [catalogError, setCatalogError] = useState(false);
   const [cart, setCart] = useState(draft?.cart || []);
   const [search, setSearch] = useState("");
+  const [showOut, setShowOut] = useState(false);
   const [category, setCategory] = useState("");
   const [paymentMethod, setPaymentMethod] = useState(draft?.paymentMethod || "CASH");
   const [prepay, setPrepay] = useState(draft?.prepay || "");
@@ -916,6 +915,9 @@ export default function Checkout() {
     [services]
   );
   const cuttingService = cuttingServices[0];
+  // Станок подставляем сами, только если он один: из нескольких выбирает
+  // сотрудник (D-262).
+  const soleCutService = cuttingServices.length === 1 ? cuttingServices[0] : null;
 
   const rateFor = (svc, mat) =>
     String(Number(svc?.rate_per_pm) || Number(mat?.cut_rate_per_pm) || 0);
@@ -926,6 +928,13 @@ export default function Checkout() {
     if (category) return p.kind === "material" && p.category === category;
     return true;
   });
+  // То, чего нет на складе, не занимает сетку (2026-12-18, просьба владельца):
+  // плитки «Нет в наличии» вытесняли то, что можно продать, и мешали искать.
+  // Они свёрнуты в одну строку под сеткой и раскрываются по нажатию; если
+  // поиск нашёл только их — раскрыты сразу, чтобы было видно «нет», а не пусто.
+  const inStockProducts = visibleProducts.filter((p) => !stockState(p)?.out);
+  const outProducts = visibleProducts.filter((p) => stockState(p)?.out);
+  const outShown = showOut || (!!search && !inStockProducts.length && outProducts.length > 0);
 
   // Правила прайса заказа для предпросмотра: тот же порядок, что на сервере.
   const urgencyPct = Number(pricingRules.urgency_percent) || 0;
@@ -1174,8 +1183,8 @@ export default function Checkout() {
     if (p.kind === "own-cut") {
       setCut({
         ownCut: true,
-        cutServiceId: cuttingService?.id ?? "",
-        cutRate: Number(cuttingService?.rate_per_pm) > 0 ? String(cuttingService.rate_per_pm) : "",
+        cutServiceId: soleCutService?.id ?? "",
+        cutRate: Number(soleCutService?.rate_per_pm) > 0 ? String(soleCutService.rate_per_pm) : "",
         running_meters: "", note: "",
       });
       return;
@@ -1208,8 +1217,8 @@ export default function Checkout() {
         const m = materials.find((x) => x.id === p.id) || p;
         setCut({
           material: m,
-          // Обычный рез — самый частый случай, с него и открываемся.
-          mode: "SIDE",
+          // Рез — самый частый случай, с него и открываемся.
+          mode: "CURVE",
           width: "",
           length: "",
           running_meters: "",
@@ -1218,8 +1227,8 @@ export default function Checkout() {
           matPrice: String(contractMaterial(m.id, m.sells_by_metre ? "METER" : "SQM") ?? matSqm(m)),
           piecePrice: String(contractMaterial(m.id, "PIECE") ?? Number(m.piece_price || 0)),
           priceEdited: false,
-          cutServiceId: cuttingService?.id ?? "",
-          cutRate: rateFor(cuttingService, m),
+          cutServiceId: soleCutService?.id ?? "",
+          cutRate: soleCutService ? rateFor(soleCutService, m) : "",
         });
         return;
       }
@@ -2105,12 +2114,17 @@ export default function Checkout() {
   // Почему «Добавить» в окне позиции неактивна. Серая кнопка без причины читалась
   // как поломка («нажимаю — не добавляется»); теперь под ней сказано, чего не
   // хватает. Порядок проверок — тот же, что в прежнем условии disabled.
+  // Нужен ли выбор станка: у реза материала, у контурной резки рулона, у
+  // резки штучного и у «только резки». Не выбран — дальше не идём.
+  const needsMachine =
+    !!cut && !cut.service && !cut.waste && !cut.engraving &&
+    (cut.ownCut || (cutRoll ? cutRollWorkOn : CUT_MODES.includes(cut.mode) || !!cut.pieceCut));
+  const machineMissing = needsMachine && !cuttingServices.some((s) => s.id === Number(cut.cutServiceId));
   let addBlock = null;
   if (cut) {
     if (cut.ownCut) {
       if (!(ownCutRunM > 0)) addBlock = "needRunM";
       else if (!(ownCutRate > 0)) addBlock = "needRate";
-      else if (!svcById(cut.cutServiceId)) addBlock = "needMachine";
     } else if (cut.waste && cut.mode === "SHELF") {
       if (!cut.leftover) addBlock = "needLeftover";
       else if (!(wasteAmount >= 1) || !Number.isInteger(wasteAmount)) addBlock = "needAmount";
@@ -2141,6 +2155,8 @@ export default function Checkout() {
     else if (cutRunMMissing) addBlock = "needRunM";
     else if (cutRateMissing) addBlock = "needRate";
     else if (cutPriceMissing) addBlock = "needMatPrice";
+    // Станок спрашиваем после размеров, но раньше ставки: ставка от него зависит.
+    if (needsMachine && machineMissing && (!addBlock || addBlock === "needRate")) addBlock = "needMachine";
   }
 
   // Долг без имени спросить не с кого — поле есть и «в долг», и «по счёту».
@@ -2186,7 +2202,7 @@ export default function Checkout() {
 
           {catalogError && !materials.length && !services.length && <LoadError onRetry={loadCatalog} />}
           <div className="pos-grid">
-            {visibleProducts.map((p) => {
+            {inStockProducts.map((p) => {
               const st = stockState(p);
               const stock = stockLabel(p);
               // Штучный материал без цены в каталоге продать нечем: раньше
@@ -2268,6 +2284,30 @@ export default function Checkout() {
             })}
             {!visibleProducts.length && !catalogError && <p className="muted">{t("common.empty")}</p>}
           </div>
+          {outProducts.length > 0 && (
+            <div className={`pos-out${outShown ? " open" : ""}`}>
+              <button
+                type="button"
+                className="pos-out-toggle"
+                aria-expanded={outShown}
+                onClick={() => setShowOut((v) => !v)}
+              >
+                <span className="pos-out-dot" aria-hidden="true" />
+                {t("checkout.outOfStockGroup", { count: outProducts.length })}
+                <Icon name="chevron-down" size={18} className="pos-out-chev" />
+              </button>
+              {outShown && (
+                <ul className="pos-out-list">
+                  {outProducts.map((p) => (
+                    <li key={p.key} title={t("checkout.outOfStockBlock")}>
+                      <span className="pos-out-name">{p.name}</span>
+                      {p.category && <span className="pos-out-cat">{p.category}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="pos-cart card">
@@ -2284,9 +2324,7 @@ export default function Checkout() {
               )}
             </div>
           </div>
-          {quoteId && (
-            <p className="muted" style={{ fontSize: 12, margin: "0 0 8px" }}>{t("checkout2.fromQuote")}</p>
-          )}
+          {quoteId && <span className="badge blue" style={{ marginBottom: 8 }}>{t("checkout2.fromQuoteShort")}</span>}
           {cart.length ? (
             cart.map((l) => (
               <div className="cart-line" key={l.key}>
@@ -2490,7 +2528,7 @@ export default function Checkout() {
                 hint={
                   clientDiscount > 0
                     ? t("checkout.discountFromClient", { n: formatNumber(clientDiscount, { max: 2 }) })
-                    : t("checkout.discountAdminHint")
+                    : undefined
                 }
               >
                 <input
@@ -2538,7 +2576,6 @@ export default function Checkout() {
                 </label>
                 {warranty.on && (
                   <div className="card" style={{ padding: 10, marginTop: 6 }}>
-                    <p className="muted" style={{ fontSize: 12, margin: "0 0 6px" }}>{t("checkout2.warrantyHint")}</p>
                     <Field label={t("checkout2.warrantyOrder")} hint={warranty.lookup || undefined}>
                       <input
                         inputMode="numeric"
@@ -2607,7 +2644,6 @@ export default function Checkout() {
                     ` · ${Math.round((Number(preview.data.margin) / Number(preview.data.total_price)) * 100)}%`}
                 </strong>
               </div>
-              <div className="muted" style={{ fontSize: 12 }}>{t("checkout2.costEstimate")}</div>
             </div>
           )}
           {fresh &&
@@ -2675,9 +2711,11 @@ export default function Checkout() {
                 max={todayStr()}
                 onChange={(e) => setOrderDate(e.target.value)}
               />
+                {orderDate !== todayStr() && (
                 <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
-                {orderDate !== todayStr() ? t("checkout.orderDateBack") : t("checkout.orderDateHint")}
+                {t("checkout.orderDateBack")}
               </p>
+                )}
                 </>
               )}
             </Field>
@@ -2800,14 +2838,14 @@ export default function Checkout() {
                 />
                 <span style={{ fontSize: 13 }}>
                   {t("checkout.hasChange", { sum: formatNumber(clientChange) })}
+                  {useChange && (
                   <div className="muted" style={{ fontSize: 12 }}>
-                    {useChange
-                      ? t("checkout.changeApplied", {
+                    {t("checkout.changeApplied", {
                           sum: formatNumber(appliedChange),
                           left: formatNumber(toPay),
-                        })
-                      : t("checkout.changeKept")}
+                        })}
                   </div>
+                  )}
                 </span>
               </label>
             </div>
@@ -2829,14 +2867,14 @@ export default function Checkout() {
                 />
                 <span style={{ fontSize: 13 }}>
                   {t("checkout2.hasAdvance", { sum: formatNumber(clientAdvance) })}
+                  {useAdvance && (
                   <div className="muted" style={{ fontSize: 12 }}>
-                    {useAdvance
-                      ? t("checkout2.advanceApplied", {
+                    {t("checkout2.advanceApplied", {
                           sum: formatNumber(appliedAdvance),
                           left: formatNumber(toPay),
-                        })
-                      : t("checkout2.advanceKept")}
+                        })}
                   </div>
+                  )}
                 </span>
               </label>
             </div>
@@ -2866,11 +2904,11 @@ export default function Checkout() {
                 />
                 <span style={{ fontSize: 13 }}>
                   {t("checkout.hasDebt", { sum: formatNumber(clientDebt) })}
+                  {payDebt && (
                   <div className="muted" style={{ fontSize: 12 }}>
-                    {payDebt
-                      ? `${t("checkout.debtWithOrder", { sum: formatNumber(cashNow) })} ${t("checkout.payDebtHowTo")}`
-                      : t("checkout.debtKept")}
+                    {t("checkout.debtWithOrder", { sum: formatNumber(cashNow) })}
                   </div>
+                  )}
                 </span>
               </label>
             </div>
@@ -2923,9 +2961,6 @@ export default function Checkout() {
               {fieldErr.prepay && (
                 <p className="field-error" id="prepay-err" role="alert">{fieldErr.prepay}</p>
               )}
-              <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
-                {debtNow > 0 ? t("checkout.prepayWithDebtHint") : t("checkout.prepayHint")}
-              </p>
               {/* Долг и сдача считаются от суммы ПОСЛЕ зачёта: заказ на 3 000
                   с зачтённой тысячей и внесёнными 2 000 — это оплаченный
                   заказ, а не долг в тысячу. С погашением долга — от заказа и
@@ -2955,7 +2990,6 @@ export default function Checkout() {
                   <strong style={{ color: "var(--accent-ink)" }}>
                     {formatMoney(Number(prepay) - owedNow)}
                   </strong>
-                  <div style={{ fontSize: 12 }}>{t("checkout.changeHint")}</div>
                 </div>
               )}
             </div>
@@ -3073,11 +3107,6 @@ export default function Checkout() {
                   );
                 })}
               </div>
-              <p className="muted" style={{ fontSize: 13, margin: "10px 0 16px" }}>
-                {t(`checkout.mode${cut.mode[0]}${cut.mode.slice(1).toLowerCase()}Hint`, {
-                  unit: cutWholeUnit,
-                })}
-              </p>
             </>
           )}
 
@@ -3112,32 +3141,6 @@ export default function Checkout() {
                   ))}
                 </select>
               )}
-            </div>
-          )}
-
-          {/* Станок: ЧПУ или лазер. Показываем, только когда станков правда
-              несколько — если он один, спрашивать не о чем, и лишний ряд кнопок
-              в кассе только мешает. Смена станка подставляет ЕГО ставку. */}
-          {/* Сам отрез поперёк рулона в цене метра уже сидит — станок для него
-              не спрашиваем. А контурная резка по рулону это отдельная работа:
-              её включают галочкой ниже, и вот тогда станок нужен. */}
-          {isMatModal && cuttingServices.length > 1 && (cutRoll ? cutRollWorkOn : CUT_MODES.includes(cut.mode) || cut.pieceCut) && (
-            <div className="field">
-              <label>{t("checkout.cutMachine")}</label>
-              <div className="tabs" style={{ marginTop: 0 }} role="group" aria-label={t("checkout.cutMachine")}>
-                {cuttingServices.map((s) => (
-                  <button
-                    key={s.id}
-                    className={Number(cut.cutServiceId) === s.id ? "active" : ""}
-                    aria-pressed={Number(cut.cutServiceId) === s.id}
-                    onClick={() =>
-                      setCut({ ...cut, cutServiceId: s.id, cutRate: rateFor(s, cut.material) })
-                    }
-                  >
-                    {s.machine_display || s.name}
-                  </button>
-                ))}
-              </div>
             </div>
           )}
 
@@ -3180,32 +3183,6 @@ export default function Checkout() {
               незачем (2026-09-04, решение владельца). */}
           {cut.ownCut ? (
             <>
-              <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("checkout.ownCutHint")}</p>
-              {cuttingServices.length > 1 && (
-                <div className="field">
-                  <label>{t("checkout.cutMachine")}</label>
-                  <div className="tabs" style={{ marginTop: 0 }} role="group" aria-label={t("checkout.cutMachine")}>
-                    {cuttingServices.map((s) => (
-                      <button
-                        key={s.id}
-                        className={Number(cut.cutServiceId) === s.id ? "active" : ""}
-                        aria-pressed={Number(cut.cutServiceId) === s.id}
-                        onClick={() =>
-                          setCut({
-                            ...cut,
-                            cutServiceId: s.id,
-                            // Ставка станка — начальное значение; вписанную
-                            // руками цену смена станка не стирает.
-                            cutRate: Number(s.rate_per_pm) > 0 ? String(s.rate_per_pm) : cut.cutRate,
-                          })
-                        }
-                      >
-                        {s.machine_display || s.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
               <div className="row">
                 <Field className="grow" style={{ margin: 0 }} label={<>{t("checkout.ownCutLength")} *</>}>
                   <input
@@ -3250,7 +3227,6 @@ export default function Checkout() {
             </>
           ) : cut.waste ? (
             <>
-              <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("checkout.wasteHint")}</p>
               {/* Мерка — первым делом: от неё зависят и поля, и цена. */}
               <div className="field">
                 <label>{t("checkout.wasteMeasure")}</label>
@@ -3294,7 +3270,6 @@ export default function Checkout() {
                       <input type="number" step="any" value={cut.length} onChange={(e) => setCut({ ...cut, length: e.target.value, amount: "" })} />
                     </Field>
                   </div>
-                  <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>{t("checkout.sizeHint")}</p>
                   {/* Обрезок бывает и непрямоугольный — тогда площадь считают
                       сами и вписывают сюда, не выдумывая «ширину × длину». */}
                   <Field label={t("checkout.wasteAreaDirect")}>
@@ -3358,7 +3333,6 @@ export default function Checkout() {
             </>
           ) : cut.engraving ? (
             <>
-              <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("checkout.engravingHint")}</p>
               <div className="row">
                 <Field className="grow" label={t("supply.width")}>
                   <input type="number" step="any" value={cut.width} onChange={(e) => setCut({ ...cut, width: e.target.value })} autoFocus />
@@ -3367,11 +3341,10 @@ export default function Checkout() {
                   <input type="number" step="any" value={cut.length} onChange={(e) => setCut({ ...cut, length: e.target.value })} />
                 </Field>
               </div>
-              <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>{t("checkout.sizeHint")}</p>
               {/* Деталей и проходов: 4 одинаковые таблички — одна позиция; три
                   прохода по металлу стоят втрое (CALC-02, CALC-04). */}
               <div className="row">
-                <Field className="grow" label={t("checkout2.parts")} hint={t("checkout2.partsHint")}>
+                <Field className="grow" label={t("checkout2.parts")}>
                   <input
                     type="number" inputMode="numeric" min="1" step="1"
                     value={cut.parts ?? ""}
@@ -3379,7 +3352,7 @@ export default function Checkout() {
                     onChange={(e) => setCut({ ...cut, parts: e.target.value })}
                   />
                 </Field>
-                <Field className="grow" label={t("checkout2.passes")} hint={t("checkout2.passesHint")}>
+                <Field className="grow" label={t("checkout2.passes")}>
                   <input
                     type="number" inputMode="numeric" min="1" max="20" step="1"
                     value={cut.passes ?? ""}
@@ -3485,11 +3458,6 @@ export default function Checkout() {
                       </button>
                     ))}
                   </div>
-                  <p className="muted" style={{ fontSize: 13, margin: "8px 0 12px" }}>
-                    {cutRollByArea
-                      ? t("rollArea.hintSqm", { width: cutFullWidth })
-                      : t("rollArea.hintMetre")}
-                  </p>
                 </>
               )}
               {/* У рулона без цены за метр кнопка «Добавить» молча гасла, и
@@ -3663,7 +3631,6 @@ export default function Checkout() {
                       onChange={(e) => setCut({ ...cut, running_meters: e.target.value })}
                       autoFocus
                     />
-                    <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("checkout.pieceCutHint")}</p>
                     {cutRunMMissing && (
                       <p style={{ color: "var(--danger-ink)", fontSize: 12, margin: "4px 0 0" }}>
                         {t("checkout.runMetersRequired")}
@@ -3688,11 +3655,10 @@ export default function Checkout() {
                   <input type="number" step="any" value={cut.length} onChange={(e) => setCut({ ...cut, length: e.target.value })} />
                 </Field>
               </div>
-              <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>{t("checkout.sizeHint")}</p>
               {/* «Деталей, шт»: 12 одинаковых деталей — одна позиция, а не двенадцать.
                   Площадь и длина реза умножаются на число деталей. */}
               {isMatModal && CUT_MODES.includes(cut.mode) && (
-                <Field label={t("checkout2.parts")} hint={t("checkout2.partsHint")}>
+                <Field label={t("checkout2.parts")}>
                   <input
                     type="number" inputMode="numeric" min="1" step="1"
                     value={cut.parts ?? ""}
@@ -3713,7 +3679,6 @@ export default function Checkout() {
                     value={cut.running_meters}
                     onChange={(e) => setCut({ ...cut, running_meters: e.target.value })}
                   />
-                  <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("checkout.runMetersHint")}</p>
                   {/* Пустое поле — не «работа бесплатно», а незаполненная
                       обязательная величина: об этом говорим красным и держим
                       кнопку «Добавить» закрытой. */}
@@ -3723,11 +3688,6 @@ export default function Checkout() {
                     </p>
                   )}
                 </div>
-              )}
-              {isMatModal && cut.mode === "SIDE" && cutRunM > 0 && (
-                <p className="muted" style={{ fontSize: 12, margin: "0 0 12px" }}>
-                  {t("checkout.sideAuto", { value: cutRunM })}
-                </p>
               )}
               {/* Откуда ставка работы: матрица или коэффициент толщины. */}
               {isMatModal && cutWorkOn && (cut.rateSource?.startsWith("matrix") || cut.rateCoef) && (
@@ -3897,6 +3857,37 @@ export default function Checkout() {
                   </span>
                 </div>
               )}
+            </div>
+          )}
+          {/* Станок: ЧПУ или лазер — внизу, прямо над «Добавить», и без выбора
+              по умолчанию (D-262). Раньше молча ставился ЧПУ, сотрудники
+              забывали переключить, и работа уходила не тому станку и мастеру.
+              Если станок один, спрашивать не о чем. Отрез поперёк рулона в цене
+              метра уже сидит — станок нужен только для контурной резки. */}
+          {needsMachine && cuttingServices.length > 1 && (
+            <div className={`field machine-pick${machineMissing ? " need" : ""}`}>
+              <label>{t("checkout.cutMachine")} *</label>
+              <div className="tabs" style={{ marginTop: 0 }} role="group" aria-label={t("checkout.cutMachine")}>
+                {cuttingServices.map((s) => (
+                  <button
+                    key={s.id}
+                    className={Number(cut.cutServiceId) === s.id ? "active" : ""}
+                    aria-pressed={Number(cut.cutServiceId) === s.id}
+                    onClick={() =>
+                      setCut({
+                        ...cut,
+                        cutServiceId: s.id,
+                        // У «только резки» вписанную руками цену смена станка не стирает.
+                        cutRate: cut.ownCut
+                          ? Number(s.rate_per_pm) > 0 ? String(s.rate_per_pm) : cut.cutRate
+                          : rateFor(s, cut.material),
+                      })
+                    }
+                  >
+                    {s.machine_display || s.name}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           {addBlock && (

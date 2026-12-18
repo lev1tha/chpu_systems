@@ -352,8 +352,8 @@ export default function SupplyForm({ mode = "supply", invoice = null, material =
             </button>
           }
         >
-          {draft.invoice && !isInvoice && (
-            <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>{[t("bills.receiveHint"), prepaid > 0 ? t("bills.prepaid", { sum: som(prepaid) }) : ""].filter(Boolean).join(" ")}</p>
+          {draft.invoice && !isInvoice && prepaid > 0 && (
+            <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>{t("bills.prepaid", { sum: som(prepaid) })}</p>
           )}
           {/* Ждём этот товар по заявке — принять по ней, а не вторым приходом. */}
           {orders.length > 0 && (
@@ -364,7 +364,6 @@ export default function SupplyForm({ mode = "supply", invoice = null, material =
               ))}
             </div>
           )}
-          {!isAdmin && <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>{t("stock4.priceByAdmin")}</p>}
           <div className="sup-head">
             <div className="field">
               <label>{t("supplies.supplier")}</label>
@@ -563,7 +562,6 @@ export default function SupplyForm({ mode = "supply", invoice = null, material =
                     <input value={draft.note} placeholder={t("fin3.optional")} onChange={(e) => setField("note")(e.target.value)} />
                   </Field>
                 </div>
-                {foreign && <p className="muted sup-note">{t("supplies.foreignHint", { cur: draft.currency })}</p>}
                 {isAdmin && !isInvoice && !draft.invoice && (
                   <label className="row" style={{ margin: 0, gap: 8, alignItems: "center", cursor: "pointer" }}>
                     <input
@@ -577,7 +575,6 @@ export default function SupplyForm({ mode = "supply", invoice = null, material =
                     <span>{t("supplies.openingMode")}</span>
                   </label>
                 )}
-                {draft.is_opening && <p className="callout" style={{ margin: "10px 0 0" }}>{t("supplies.openingModeHint")}</p>}
               </section>
             ) : <button type="button" className="pill quiet" onClick={() => setField("more")(true)}>{draft.received_on !== today() || foreign ? t("supplies.dateMore", { date: formatDate(draft.received_on) }) : t(isAdmin ? "supplies.todayMore" : "stock4.todayMore")}</button>}
           </div>
@@ -607,7 +604,6 @@ export default function SupplyForm({ mode = "supply", invoice = null, material =
             </>
           }
         >
-          <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{t(isAdmin ? "supplies.pasteHelp" : "stock4.pasteHelp")}</p>
           <textarea
             autoFocus rows={8} style={{ width: "100%" }} value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}

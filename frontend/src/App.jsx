@@ -23,7 +23,7 @@ const Receipts = lazy(() => import("./pages/admin/Receipts.jsx"));
 const Finance = lazy(() => import("./pages/admin/Finance.jsx"));
 const Payroll = lazy(() => import("./pages/admin/Payroll.jsx"));
 const Staff = lazy(() => import("./pages/admin/Staff.jsx"));
-const OpeningBalances = lazy(() => import("./pages/admin/OpeningBalances.jsx"));
+const InvestorHistory = lazy(() => import("./pages/InvestorHistory.jsx"));
 const CustomerOrders = lazy(() => import("./pages/customer/CustomerOrders.jsx"));
 const Checkout = lazy(() => import("./pages/store/Checkout.jsx"));
 const StoreReceipts = lazy(() => import("./pages/store/StoreReceipts.jsx"));
@@ -56,8 +56,6 @@ const ADMIN_NAV = [
       { to: "/admin/dashboard", label: "nav.dashboard", icon: "dashboard" },
       { to: "/admin/pricing", label: "nav.pricing", icon: "tag" },
       { to: "/admin/staff", label: "nav.staff", icon: "user" },
-      // Переезд из Excel (волна 2): долги и авансы клиентов на дату переезда.
-      { to: "/admin/opening-balances", label: "nav.openingBalances", icon: "inbox" },
       { to: "/admin/guide", label: "nav.guide", icon: "info" },
     ],
   },
@@ -95,7 +93,8 @@ const ACCOUNTANT_NAV = [
   },
 ];
 
-// Инвестор (D-240): согласует изменения, видит продажи (D-257), закупы и финансы.
+// Инвестор: согласует закупки и оплату поставщику (D-260), видит продажи (D-257),
+// закупы, финансы, кассу и журнал всех действий.
 const INVESTOR_NAV = [
   {
     items: [
@@ -103,6 +102,8 @@ const INVESTOR_NAV = [
       { to: "/inv/sales", label: "nav.sales", icon: "cart" },
       { to: "/inv/goods", label: "nav.goods", icon: "package" },
       { to: "/inv/finance", label: "nav.finance", icon: "wallet" },
+      { to: "/inv/cash", label: "nav.cash", icon: "wallet" },
+      { to: "/inv/history", label: "nav.audit", icon: "clipboard" },
       { to: "/inv/guide", label: "nav.guide", icon: "info" },
     ],
   },
@@ -185,7 +186,9 @@ export default function App() {
         <Route path="/admin/approvals" element={<Approvals />} />
         <Route path="/admin/staff" element={<Staff />} />
         <Route path="/admin/guide" element={<Guide />} />
-        <Route path="/admin/opening-balances" element={<OpeningBalances />} />
+        {/* «Входящие остатки» убраны из программы по просьбе владельца
+            (2026-12-18): внесённые долги и авансы остаются в данных клиентов. */}
+        <Route path="/admin/opening-balances" element={<Navigate to="/admin/clients" replace />} />
         <Route path="/admin/expenses" element={<Navigate to="/admin/finance" replace />} />
       </Route>
 
@@ -213,6 +216,8 @@ export default function App() {
         <Route path="/inv/sales" element={<InvestorSales />} />
         <Route path="/inv/goods" element={<InvestorGoods />} />
         <Route path="/inv/finance" element={<Finance />} />
+        <Route path="/inv/cash" element={<Cash />} />
+        <Route path="/inv/history" element={<InvestorHistory />} />
         <Route path="/inv/guide" element={<Guide />} />
       </Route>
 

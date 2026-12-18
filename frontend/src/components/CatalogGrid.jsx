@@ -319,8 +319,6 @@ export default function CatalogGrid({ types, sites, onDone, onClose, onRefsChang
 
   return (
     <>
-      <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>{t("grid.hint")}</p>
-
       <div ref={gridRef} className="grid-wrap">
         <table className="table grid-table">
           <thead>

@@ -69,8 +69,6 @@ export default function ServiceRecipeModal({ service, materials, onClose, onSave
       onClose={onClose}
       footer={<button className="secondary" onClick={onClose}>{t("common.close")}</button>}
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("recipes.hint")}</p>
-
       {rows.length ? (
         rows.map((r) => (
           <div className="crow" key={r.id}>
@@ -126,16 +124,6 @@ export default function ServiceRecipeModal({ service, materials, onClose, onSave
           </select>
         </Field>
       </div>
-      {/* «На кв.м» считается от ПЛОЩАДИ куска, а не от метража реза: 0,1 клея
-          на кв.м при куске 0,5 кв.м — это 0,05, сколько бы метров его ни
-          резали. Формула одна и здесь, и в обзоре. */}
-      <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>
-        {form.consumption_mode === "PER_SQM"
-          ? t("recipes.modePerSqmHint")
-          : form.consumption_mode === "PER_PM"
-          ? t("recipes.modePerPmHint")
-          : t("recipes.modeFixedHint")}
-      </p>
 
       <button style={{ marginTop: 12 }} onClick={add} disabled={busy}>
         + {t("recipes.add")}

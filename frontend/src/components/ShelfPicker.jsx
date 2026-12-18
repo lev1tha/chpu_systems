@@ -55,7 +55,6 @@ export default function ShelfPicker({ cut, setCut, inCart = {} }) {
 
   return (
     <>
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("shelf.pickHint")}</p>
       <div className="row">
         <Field className="grow" label={t("shelf.pickSearch")}>
           <input type="search" value={q} placeholder={t("shelf.searchPh")} onChange={(e) => setQ(e.target.value)} autoFocus />

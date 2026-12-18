@@ -94,7 +94,7 @@ export default function ExpenseKindFormModal({ kind, block, name, onClose, onSav
         {SECTIONS.filter((s) => USER_BLOCKS.includes(s.block) || s.block === form.block).map(({ block: b }) => (
           <label key={b} className={form.block === b ? "on" : ""}>
             <input type="radio" name="kind-block" checked={form.block === b} onChange={() => setForm({ ...form, block: b })} />
-            <span><strong>{sectionName(t, b)}</strong><small className="muted">{t(`fin3.section.${b}.hint`)}</small></span>
+            <span><strong>{sectionName(t, b)}</strong></span>
           </label>
         ))}
         {!isNew && kind.is_builtin && <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("kinds.builtinHint")}</p>}
@@ -103,9 +103,6 @@ export default function ExpenseKindFormModal({ kind, block, name, onClose, onSav
       {/* Галочки «уменьшает прибыль» больше нет (2026-10-07): свой вид —
           либо расход месяца, либо покупка в «Инвестициях». Со снятой галочкой
           деньги уходили из кассы, ни разу не появившись в ОПиУ. */}
-      <p className="muted" style={{ fontSize: 12, margin: "10px 0 0" }}>
-        {form.block === "INVESTMENT" ? t("kinds.investmentHint") : t("kinds.opexHint")}
-      </p>
     </Modal>
   );
 }

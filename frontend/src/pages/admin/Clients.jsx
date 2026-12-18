@@ -661,7 +661,6 @@ export default function Clients() {
               )}
             </div>
           </div>
-          <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>{t("clients.agingHint")}</p>
         </section>
       )}
 
@@ -746,9 +745,6 @@ export default function Clients() {
           </button>
         )}
       </div>
-      {(day || period.month) && (
-        <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>{t("clients.periodHint")}</p>
-      )}
 
       {listError && !clients.length ? (
         <LoadError onRetry={load} />
@@ -1396,7 +1392,7 @@ export default function Clients() {
                   );
                 })}
                 <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
-                  {t("clients.bonusRate", { sum: formatMoney(detail.referrals.rate) })} · {t("clients.bonusHint")}
+                  {t("clients.bonusRate", { sum: formatMoney(detail.referrals.rate) })}
                 </p>
               </>
             ) : (
@@ -1546,7 +1542,7 @@ export default function Clients() {
             </Field>
           )}
           {isAdmin && (
-            <Field label={t("clients.discount")} error={createErr.discount_percent} hint={t("clients.discountHint")}>
+            <Field label={t("clients.discount")} error={createErr.discount_percent}>
               <input
                 type="number"
                 inputMode="decimal"

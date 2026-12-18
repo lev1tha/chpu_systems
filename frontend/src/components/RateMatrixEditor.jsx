@@ -62,7 +62,6 @@ export default function RateMatrixEditor({ service, materials, onChanged }) {
   return (
     <div className="field rate-matrix">
       <label>{t("pricing.matrixTitle")}</label>
-      <p className="muted" style={{ fontSize: 12, margin: "0 0 6px" }}>{t("pricing.matrixHint")}</p>
       {rows.length === 0 && <div className="muted">{t("common.empty")}</div>}
       {rows.map((r) => (
         <div className="recipe-row" key={r.id}>

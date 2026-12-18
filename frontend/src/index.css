@@ -4,34 +4,37 @@
    controls grow to 48px touch targets only under the mobile breakpoint. */
 
 :root {
-  /* Brand / accent — warm peach. Buttons use peach fill + DARK ink text;
-     links / active text on light backgrounds use the deeper terracotta
-     (--accent-strong) so they stay readable. */
-  --primary: #ffc592;
-  --primary-active: #f4ab63;
-  --primary-soft: rgba(255, 197, 146, 0.28);
-  --on-primary: #4a3526;
-  --accent-strong: #b9692a;
+  /* «Рабочий планшет» (2026-12-18): графитовое меню-рельс, зелёный рабочий
+     акцент, кнопки — зелёная заливка и БЕЛЫЙ текст. Текст-акцент на светлом —
+     более тёмный --accent-ink. */
+  --primary: #1f7a4d;
+  --primary-active: #26915c;
+  --primary-soft: rgba(31, 122, 77, 0.12);
+  --on-primary: #ffffff;
+  --accent-strong: #1f7a4d;
   /* Для ТЕКСТА акцентом служит --accent-ink (5.2:1 и выше на белом, бумажном
      фоне и на --primary-soft); --accent-strong остался для заливок, значков
      и уголков — 4.1:1 на белом для мелкого текста не хватало. */
-  --accent-ink: #9a5218;
-  --secondary: #7a4a1e;
+  --accent-ink: #17603c;
+  --secondary: #36413a;
 
   /* Surfaces */
-  --canvas: #f6f5f4;
+  --canvas: #eef1ed;
   --surface: #ffffff;
-  --hairline: #e6e6e6;
+  --hairline: #dde3dc;
+  --rail: #18201b;
+  --rail-ink: #a9b5ad;
+  --rail-on: rgba(255, 255, 255, 0.13);
 
   /* Ink */
-  --ink: rgba(0, 0, 0, 0.95);
-  --ink-secondary: #31302e;
-  --ink-muted: #615d59;
+  --ink: #18201b;
+  --ink-secondary: #36413a;
+  --ink-muted: #5f6b63;
   /* --ink-faint — для ТЕКСТА (подписи плиток, шкалы, плейсхолдеры): 4.9:1 на
      бумажном фоне. Для значков и декоративных линий, где контраст текста не
      нужен, есть --ink-icon — прежний светлый оттенок. */
-  --ink-faint: #6f6a63;
-  --ink-icon: #a39e98;
+  --ink-faint: #66716a;
+  --ink-icon: #9aa59d;
 
   /* Attention (low stock / destructive) — used sparingly */
   --warn-bg: #ff6b6b1f;
@@ -57,7 +60,7 @@
   /* Кольцо фокуса: почти чёрное на светлой теме (15:1 к фону) и почти белое на
      тёмной. Светлый персиковый --primary как контур давал 1.6:1 — клавиатурный
      фокус терялся. */
-  --focus-ring: #1f1d1b;
+  --focus-ring: #18201b;
 
   /* Наведение, затемнение и полоса прокрутки — на светлом это лёгкая ЧЕРНОТА,
      на тёмном обязана стать лёгкой БЕЛИЗНОЙ, иначе ховер в тёмной теме
@@ -78,9 +81,9 @@
   /* Radius */
   --r-xs: 4px;
   --r-sm: 5px;
-  --r-md: 8px;
-  --r-lg: 12px;
-  --r-xl: 16px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --r-xl: 20px;
   --r-full: 9999px;
 
   /* Elevation — many near-transparent layers */
@@ -89,7 +92,7 @@
   --shadow-2: 0 0.8px 2.9px rgba(0, 0, 0, 0.02), 0 2px 7.8px rgba(0, 0, 0, 0.03),
     0 6px 18px rgba(0, 0, 0, 0.05), 0 23px 52px rgba(0, 0, 0, 0.05);
 
-  --font: "Inter", -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font: "Onest", -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
 }
 
 /* --- Тёмная тема ---------------------------------------------------------
@@ -108,23 +111,25 @@
  */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --primary: #f0a868;
-    --primary-active: #ffc592;
-    --primary-soft: rgba(240, 168, 104, 0.22);
-    --on-primary: #2a1c12;
-    --accent-strong: #f0a868;
-    --accent-ink: #f0a868;
-    --secondary: #d99b5f;
+    --primary: #3fbf7f;
+    --primary-active: #5bd394;
+    --primary-soft: rgba(63, 191, 127, 0.16);
+    --on-primary: #08130c;
+    --accent-strong: #3fbf7f;
+    --accent-ink: #5bd394;
+    --secondary: #c3cec6;
 
-    --canvas: #171615;
-    --surface: #201f1d;
-    --hairline: #35332f;
+    --canvas: #0f1411;
+    --surface: #18201b;
+    --hairline: #263029;
+    --rail: #0a0e0b;
+    --rail-ink: #7f8c83;
 
-    --ink: rgba(255, 255, 255, 0.92);
-    --ink-secondary: #e8e5e0;
-    --ink-muted: #b5afa7;
-    --ink-faint: #a39c92;
-    --ink-icon: #7a746c;
+    --ink: #e8efe9;
+    --ink-secondary: #c3cec6;
+    --ink-muted: #9aa69e;
+    --ink-faint: #8d9a91;
+    --ink-icon: #6f7c73;
 
     --warn-bg: rgba(255, 107, 107, 0.16);
     --warn-ink: #ff9a6b;
@@ -142,7 +147,7 @@
     --amber-tint: rgba(251, 191, 36, 0.08);
     --on-danger: #2a1010;
     --toast-ink: #171615;
-    --focus-ring: #f4f1ea;
+    --focus-ring: #e8efe9;
 
     --hover: rgba(255, 255, 255, 0.07);
     --hover-soft: rgba(255, 255, 255, 0.05);
@@ -162,23 +167,25 @@
 }
 
 :root[data-theme="dark"] {
-  --primary: #f0a868;
-  --primary-active: #ffc592;
-  --primary-soft: rgba(240, 168, 104, 0.22);
-  --on-primary: #2a1c12;
-  --accent-strong: #f0a868;
-  --accent-ink: #f0a868;
-  --secondary: #d99b5f;
+  --primary: #3fbf7f;
+  --primary-active: #5bd394;
+  --primary-soft: rgba(63, 191, 127, 0.16);
+  --on-primary: #08130c;
+  --accent-strong: #3fbf7f;
+  --accent-ink: #5bd394;
+  --secondary: #c3cec6;
 
-  --canvas: #171615;
-  --surface: #201f1d;
-  --hairline: #35332f;
+  --canvas: #0f1411;
+  --surface: #18201b;
+  --hairline: #263029;
+  --rail: #0a0e0b;
+  --rail-ink: #7f8c83;
 
-  --ink: rgba(255, 255, 255, 0.92);
-  --ink-secondary: #e8e5e0;
-  --ink-muted: #b5afa7;
-  --ink-faint: #a39c92;
-  --ink-icon: #7a746c;
+  --ink: #e8efe9;
+  --ink-secondary: #c3cec6;
+  --ink-muted: #9aa69e;
+  --ink-faint: #8d9a91;
+  --ink-icon: #6f7c73;
 
   --warn-bg: rgba(255, 107, 107, 0.16);
   --warn-ink: #ff9a6b;
@@ -196,7 +203,7 @@
   --amber-tint: rgba(251, 191, 36, 0.08);
   --on-danger: #2a1010;
   --toast-ink: #171615;
-  --focus-ring: #f4f1ea;
+  --focus-ring: #e8efe9;
 
   --hover: rgba(255, 255, 255, 0.07);
   --hover-soft: rgba(255, 255, 255, 0.05);
@@ -3178,6 +3185,12 @@ button.ghost.kind-row > span:last-child {
 }
 
 /* Подсказка у кнопки, неактивной по причине (модалка реза). */
+/* Выбор станка в окне позиции (D-262): обязательный, без выбора по
+   умолчанию. Пока не выбран — рамка и подпись красные, чтобы не проскочить. */
+.machine-pick .tabs button { min-height: 44px; flex: 1; }
+.machine-pick.need label { color: var(--danger-ink); }
+.machine-pick.need .tabs button { border-color: var(--danger-line); background: var(--danger-tint); }
+
 .disabled-reason {
   margin: 6px 0 0;
   font-size: 12px;
@@ -3730,3 +3743,368 @@ button.drill-row:hover { background: var(--canvas); }
 .kind-line .kind-row { flex: 1 1 auto; min-width: 0; }
 .kind-line select { flex: none; width: 190px; height: 34px; font-size: 13px; }
 @media (max-width: 480px) { .kind-line select { width: 130px; } }
+
+
+/* =====================================================================
+   «Рабочий планшет» (2026-12-18, стенд одобрен владельцем). Слой поверх
+   прежних правил: меню-рельс, шрифт на ступень тоньше, крупнее кнопки и
+   плитки, вкладки с графитовым выбором. Данные и расчёты не затронуты.
+   ===================================================================== */
+
+h1, h2, h3 { font-weight: 600; }
+h1 { font-size: 28px; letter-spacing: -0.5px; }
+h2 { font-size: 20px; letter-spacing: -0.2px; }
+strong, b { font-weight: 600; }
+
+/* Кнопки: крупнее и мягче */
+button, .btn { font-weight: 500; border-radius: 12px; }
+button, .btn, input, select { height: 42px; }
+textarea { border-radius: 12px; }
+input, select { border-radius: 12px; border-color: #c8d1c9; border-color: color-mix(in srgb, var(--ink) 18%, transparent); }
+button.secondary, .btn.secondary { box-shadow: none; border-color: color-mix(in srgb, var(--ink) 18%, transparent); }
+button.secondary:hover { background: var(--surface); border-color: var(--ink-secondary); }
+button.ghost { border-radius: 10px; }
+
+/* Карточки и плитки: без рамки, крупное скругление */
+.card { border: none; border-radius: 18px; }
+.stat { border: 2px solid transparent; border-radius: 18px; padding: 16px 20px; }
+.stat .value { font-weight: 600; font-size: 28px; }
+button.stat { border: 2px solid transparent; }
+button.stat:hover { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 18%, transparent); }
+button.stat[aria-pressed="true"] { border-color: var(--primary); background: var(--surface); }
+.stat-grid { gap: 14px; }
+.badge { font-weight: 500; border-color: transparent; }
+
+/* Вкладки: выбранная — графитовая плашка */
+.tabs { background: var(--surface); border-radius: 12px; padding: 3px; }
+.tabs button { height: 36px; border-radius: 9px; font-weight: 500; padding: 0 14px; }
+.tabs button.active { background: var(--rail); color: #fff; box-shadow: none; }
+:root[data-theme="dark"] .tabs button.active { background: var(--ink); color: var(--canvas); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tabs button.active { background: var(--ink); color: var(--canvas); }
+}
+
+/* Таблицы: белая карточка, мягкие строки */
+.table-wrap { background: var(--surface); border-radius: 16px; border: none; }
+.table th { font-weight: 600; }
+
+/* Шапка: на фоне страницы, без белой полосы */
+.topbar { background: var(--canvas); border-bottom-color: transparent; }
+.topbar strong { font-weight: 500; }
+
+/* Меню-рельс на компьютере и планшете в альбомной ориентации */
+@media (min-width: 901px) {
+  .sidebar {
+    width: 96px;
+    background: var(--rail);
+    border-right: none;
+    padding: 14px 8px;
+    align-items: center;
+    gap: 10px;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .sidebar::-webkit-scrollbar { display: none; }
+  .sidebar .brand {
+    width: 44px;
+    height: 44px;
+    flex: none;
+    border-radius: 12px;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-size: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+  .sidebar .brand::after { content: "ЧПУ"; font-size: 11px; font-weight: 700; letter-spacing: 0; }
+  .sidebar nav { width: 100%; gap: 4px; }
+  .nav-group { gap: 4px; }
+  .nav-group + .nav-group { margin-top: 6px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+  .nav-section { display: none; }
+  .sidebar a {
+    position: relative;
+    height: auto;
+    min-height: 58px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 2px;
+    border-radius: 14px;
+    color: var(--rail-ink);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.15;
+    text-align: center;
+    hyphens: auto;
+  }
+  .sidebar a .nav-icon { margin: 0; width: 22px; height: 22px; }
+  .sidebar a:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+  .sidebar a.active { background: var(--rail-on, rgba(255, 255, 255, 0.13)); color: #fff; font-weight: 500; }
+  .sidebar .nav-count { position: absolute; top: 4px; right: 10px; margin: 0; }
+}
+
+/* На телефоне выезжающее меню — тоже графитовое */
+@media (max-width: 900px) {
+  .sidebar { background: var(--rail); border-right: none; }
+  .sidebar .brand { color: #fff; }
+  .sidebar a { color: var(--rail-ink); }
+  .sidebar a:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+  .sidebar a.active { background: rgba(255, 255, 255, 0.13); color: #fff; }
+  .nav-section { color: var(--rail-ink); }
+  button, .btn, input, select { height: 48px; }
+}
+
+/* Вкладки-подчёркивания (Склад, Финансы): выбранная — тёмный текст и зелёная черта. */
+.tabs.tabs-line { background: none; }
+.tabs.tabs-line button.active,
+:root[data-theme="dark"] .tabs.tabs-line button.active { background: none; color: var(--ink); font-weight: 500; border-bottom-color: var(--primary); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tabs.tabs-line button.active { background: none; color: var(--ink); }
+}
+
+/* --- Чеки карточками (2026-12-18) ---------------------------------------
+   Кто — слева и крупно, телефон под именем; нажатие на имя — все заказы
+   человека. Долг подсвечен полосой слева, частые действия видны сразу. */
+.rl-list { display: flex; flex-direction: column; gap: 10px; }
+.rl {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.25fr) minmax(160px, 1.1fr) minmax(150px, auto) minmax(200px, 230px) auto;
+  gap: 18px;
+  align-items: center;
+  background: var(--surface);
+  border-radius: 18px;
+  padding: 14px 18px;
+  cursor: pointer;
+  position: relative;
+  transition: box-shadow 0.15s ease;
+}
+.rl:hover { box-shadow: 0 0 0 2px var(--hairline); }
+.rl.rl-debt { box-shadow: inset 4px 0 0 var(--danger); }
+.rl.rl-debt:hover { box-shadow: inset 4px 0 0 var(--danger), 0 0 0 2px var(--hairline); }
+.rl.rl-off { opacity: 0.7; }
+.rl-who { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.rl-av {
+  width: 44px; height: 44px; flex: none; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--primary-soft); color: var(--accent-ink);
+  font-weight: 600; font-size: 14px;
+}
+.rl-av.none { background: var(--canvas); color: var(--ink-muted); }
+.rl-who-text { min-width: 0; }
+.rl-name {
+  all: unset; cursor: pointer; display: block;
+  font-size: 16px; font-weight: 600; color: var(--ink); line-height: 1.3;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+}
+.rl-name:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.rl-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.rl-name.none { cursor: default; color: var(--ink-muted); font-weight: 500; }
+.rl-name.none:hover { text-decoration: none; }
+.rl-sub { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--ink-muted); margin-top: 2px; align-items: center; }
+.rl-phone { color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
+.rl-what { min-width: 0; }
+.rl-what-main { font-weight: 500; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.rl-state { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.rl-flow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rl .rl-step { height: 30px; padding: 0 10px; font-size: 13px; border-radius: 9px; }
+.rl-money { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.rl-money .rl-sub { justify-content: flex-end; }
+.rl-total { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rl-due { display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 600; white-space: nowrap; margin-top: 4px; }
+.rl-due.debt { color: var(--danger-ink); }
+.rl-due.change { color: var(--accent-ink); }
+.rl .rl-btn { height: 36px; padding: 0 12px; font-size: 14px; border-radius: 10px; white-space: nowrap; }
+.rl-acts { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.rl-more { position: relative; display: flex; border: 0; padding: 0; }
+.rl-acts > *, .rl-more > button { margin: 0; }
+.rl-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30;
+  min-width: 200px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: 14px;
+  box-shadow: var(--shadow-2);
+  display: flex; flex-direction: column;
+}
+.rl-menu button {
+  justify-content: flex-start; background: none; color: var(--ink); border: none;
+  height: 40px; border-radius: 9px; font-weight: 500; padding: 0 10px; gap: 10px;
+}
+.rl-menu button:hover { background: var(--hover); }
+.rl-menu button.danger-item { color: var(--danger-ink); }
+.rl-bar { display: flex; align-items: center; gap: 10px; margin: 4px 0 10px; }
+.rl-bar .spacer, .rl-person .spacer { flex: 1; }
+.rl-sort { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-muted); font-weight: 500; }
+.rl-sort select { height: 38px; width: auto; }
+.rl-person {
+  display: flex; align-items: center; gap: 14px;
+  background: var(--surface); border-radius: 18px; padding: 14px 18px; margin-bottom: 12px;
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+.rl-person .rl-av { width: 52px; height: 52px; font-size: 16px; }
+.rl-person-name { font-size: 20px; font-weight: 600; line-height: 1.2; }
+.rl-person-debt { color: var(--danger-ink); font-weight: 600; }
+
+@media (max-width: 1180px) {
+  .rl { grid-template-columns: 1fr auto; gap: 10px 16px; }
+  .rl-who { grid-column: 1; }
+  .rl-money { grid-column: 2; grid-row: 1; }
+  .rl-what { grid-column: 1 / -1; }
+  .rl-state { grid-column: 1; flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .rl-acts { grid-column: 2; }
+}
+@media (max-width: 600px) {
+  .rl { grid-template-columns: 1fr; }
+  .rl-money { grid-column: 1; grid-row: auto; align-items: flex-start; text-align: left; }
+  .rl-money .rl-sub { justify-content: flex-start; }
+  .rl-acts { grid-column: 1; justify-content: flex-start; flex-wrap: wrap; }
+  .rl-person { flex-wrap: wrap; }
+}
+
+/* --- Чеки по клиентам (2026-12-18) ---------------------------------------
+   Человек — шапка группы (кто, телефон, сколько чеков, на сколько купил,
+   долг); его чеки раскрываются внутри. Три раскладки: компьютер (всё в
+   строку), планшет (чек в две строки), телефон (столбиком). */
+.rl-bar { flex-wrap: wrap; row-gap: 8px; }
+.rl-view { margin: 0; }
+.rl-view button { gap: 6px; }
+.rl-found { font-size: 14px; }
+.rl-av.org { border-radius: 12px; }
+
+.pg-list { display: flex; flex-direction: column; gap: 10px; }
+.pg { background: var(--surface); border-radius: 18px; overflow: hidden; }
+.pg.pg-debt { box-shadow: inset 4px 0 0 var(--danger); }
+.pg-head {
+  all: unset; box-sizing: border-box; cursor: pointer; width: 100%;
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) 80px 150px 150px 22px;
+  gap: 16px; align-items: center; padding: 14px 18px;
+}
+.pg-head:hover { background: var(--hover-soft); }
+.pg-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 18px; }
+.pg-who { display: flex; flex-direction: column; min-width: 0; }
+.pg-name { font-size: 17px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.pg-stat { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.pg-stat small { font-size: 12px; color: var(--ink-muted); }
+.pg-stat b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
+.pg-stat b.pg-debt-sum { color: var(--danger-ink); }
+.pg-stat b.pg-none { color: var(--ink-muted); font-weight: 500; }
+.pg-chev { color: var(--ink-muted); transition: transform 0.2s ease; justify-self: end; }
+.pg.open .pg-chev { transform: rotate(180deg); }
+.pg-body { border-top: 1px solid var(--hairline); }
+.pg-loading { padding: 14px 18px; margin: 0; }
+.pg-foot { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px 14px 78px; border-top: 1px solid var(--hairline); }
+
+.pr {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(140px, auto) 140px auto;
+  gap: 14px; align-items: center; padding: 10px 18px 10px 78px;
+  border-bottom: 1px solid var(--hairline); cursor: pointer;
+}
+.pr:last-of-type { border-bottom: none; }
+.pr:hover { background: var(--hover-soft); }
+.pr.pr-debt .pr-no { color: var(--danger-ink); }
+.pr-no { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pr-what { min-width: 0; }
+.pr-what-main { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-state { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pr-money { text-align: right; }
+.pr-money .rl-due { justify-content: flex-end; margin-top: 0; }
+.pr-acts { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+.pr .rl-step { height: 30px; padding: 0 10px; font-size: 13px; border-radius: 9px; }
+.pr .rl-btn { height: 36px; padding: 0 12px; font-size: 14px; border-radius: 10px; white-space: nowrap; }
+
+/* Планшет и узкий ноутбук */
+@media (max-width: 1180px) {
+  .pg-head { grid-template-columns: 44px minmax(0, 1fr) 130px 130px 22px; }
+  .pg-head .pg-count { display: none; }   /* «чеков» — видно, раскрыв человека */
+  .pr {
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+    grid-template-areas: "no what money" "no state acts";
+    padding-left: 18px; row-gap: 8px;
+  }
+  .pr-no { grid-area: no; align-self: start; }
+  .pr-what { grid-area: what; }
+  .pr-money { grid-area: money; }
+  .pr-state { grid-area: state; }
+  .pr-acts { grid-area: acts; }
+  .pg-foot { padding-left: 18px; }
+}
+
+/* Телефон */
+@media (max-width: 640px) {
+  .pg-head { grid-template-columns: 40px minmax(0, 1fr) auto 20px; gap: 12px; padding: 12px 14px; }
+  .pg-head .rl-av { width: 40px; height: 40px; font-size: 13px; }
+  .pg-head .pg-hide-s { display: none; }
+  .pg-name { font-size: 16px; }
+  .pr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "no money" "what what" "state state" "acts acts";
+    padding: 12px 14px; row-gap: 6px;
+  }
+  .pr-what-main { white-space: normal; }
+  .pr-acts { justify-content: flex-start; flex-wrap: wrap; }
+  .pr-acts .rl-btn { height: 44px; flex: 0 0 auto; min-width: 52px; justify-content: center; }
+  .pr-acts .rl-btn:not(.secondary) { flex: 1 1 auto; }
+  .pr-label { display: none; }
+  .pg-foot { padding: 12px 14px; }
+  .pg-foot button { flex: 1 1 100%; }
+  .rl-bar { align-items: stretch; }
+  .rl-view { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .rl-sort { width: 100%; }
+  .rl-sort select { flex: 1; }
+  .rl-bar .spacer { display: none; }
+}
+
+/* Касса: товары, которых нет на складе, свёрнуты под сеткой (2026-12-18). */
+.pos-out { margin-top: 14px; background: var(--surface); border-radius: 16px; overflow: hidden; }
+.pos-out-toggle {
+  all: unset; box-sizing: border-box; cursor: pointer; width: 100%;
+  display: flex; align-items: center; gap: 10px; padding: 12px 16px;
+  font-size: 14px; font-weight: 500; color: var(--ink-muted);
+}
+.pos-out-toggle:hover { color: var(--ink); background: var(--hover-soft); }
+.pos-out-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 16px; }
+.pos-out-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; }
+.pos-out-chev { margin-left: auto; transition: transform 0.2s ease; }
+.pos-out.open .pos-out-chev { transform: rotate(180deg); }
+.pos-out-list {
+  list-style: none; margin: 0; padding: 4px 12px 14px;
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.pos-out-list li {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--canvas); color: var(--ink-muted); font-size: 13px;
+  cursor: not-allowed;
+}
+.pos-out-name { color: var(--ink-secondary); font-weight: 500; }
+.pos-out-cat { font-size: 12px; }
+@media (max-width: 640px) {
+  .pos-out-list li { font-size: 14px; padding: 8px 12px; }
+}
+
+/* «Цены и услуги» (2026-12-18): услуги — свёрнутые карточки в одну строку,
+   раскрывается одна; общие настройки — на своей вкладке. */
+.svc-list { display: flex; flex-direction: column; gap: 10px; }
+.svc-card { background: var(--surface); border-radius: 18px; overflow: hidden; }
+.svc-card.open { box-shadow: inset 0 0 0 2px var(--primary); }
+.svc-head {
+  all: unset; box-sizing: border-box; cursor: pointer; width: 100%;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 22px; gap: 14px; align-items: center;
+  padding: 14px 18px;
+}
+.svc-head:hover { background: var(--hover-soft); }
+.svc-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 18px; }
+.svc-title { display: flex; flex-direction: column; min-width: 0; }
+.svc-name { font-size: 16px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svc-rate { font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.svc-badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.svc-chev { color: var(--ink-muted); transition: transform 0.2s ease; }
+.svc-card.open .svc-chev { transform: rotate(180deg); }
+.svc-body { padding: 4px 18px 18px; border-top: 1px solid var(--hairline); }
+.pricing-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 14px; align-items: start; }
+.pricing-settings > .card { margin: 0 !important; }
+@media (max-width: 640px) {
+  .svc-head { grid-template-columns: minmax(0, 1fr) 22px; padding: 12px 14px; }
+  .svc-badges { grid-column: 1; grid-row: 2; justify-content: flex-start; }
+  .svc-chev { grid-column: 2; grid-row: 1; }
+  .svc-body { padding: 4px 14px 14px; }
+}

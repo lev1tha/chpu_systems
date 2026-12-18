@@ -120,7 +120,6 @@ export default function ShelfPutModal({ receipt = null, onClose, onDone }) {
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("shelf.putHint")}</p>
       {already.length > 0 && (
         <p className="muted" style={{ fontSize: 13 }}>
           {t("shelf.alreadyPut")} {already.map((lo) => `${lo.label} × ${lo.pieces}`).join(" · ")}

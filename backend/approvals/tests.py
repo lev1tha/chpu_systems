@@ -1,4 +1,4 @@
-"""Без согласия инвестора склад и финансы не меняются (D-240)."""
+"""Без согласия инвестора не проходит только закупка и оплата поставщику (D-240, D-260)."""
 from datetime import date
 from decimal import Decimal
 
@@ -63,18 +63,33 @@ class ApprovalTests(Base):
         self.decide(second["approval"], "cancel", user=self.admin)
         self.assertEqual(Supply.objects.count(), 1)
 
-    def test_finance_is_covered(self):
+    def test_only_purchases_wait(self):
+        """Расходы, закрытие периода и пересчёт идут сразу; закупку держит инвестор (D-260)."""
         kind = ExpenseKind.objects.filter(role=ExpenseKind.Role.OPEX).first()
         c = self.as_(self.admin)
         r = c.post("/api/finance/expense-entries/", {
             "kind": kind.pk, "amount": "500", "spent_at": "2026-10-05", "account": "CASH", "confirm_negative": True}, format="json")
-        self.assertEqual(r.status_code, 202, r.content)
-        self.assertFalse(ExpenseEntry.objects.exists() or CashEntry.objects.exists())
-        self.assertEqual(c.patch("/api/finance/period/", {"closed_through": "2026-10-02"}, format="json").status_code, 202)
-        self.assertEqual(c.delete(f"{SUPPLIES}{self.first['id']}/").status_code, 202)
-        self.assertEqual(Supply.objects.count(), 1)
-        self.decide(r.json()["approval"])
+        self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(CashEntry.balance(), D("-500"))
+        self.assertEqual(c.delete(f"{SUPPLIES}{self.first['id']}/").status_code, 202)
+        self.assertEqual(c.patch("/api/finance/period/", {"closed_through": "2026-10-02"}, format="json").status_code, 200)
+        self.assertEqual(Supply.objects.count(), 1)
+        self.assertEqual(ApprovalRequest.objects.count(), 1)
+
+    def test_what_waits_for_consent(self):
+        from approvals.engine import area_of
+        waits = ("/api/warehouse/supplies/", "/api/warehouse/supplies/5/pay/", "/api/warehouse/supplies/5/stakes/",
+                 "/api/warehouse/purchase-invoices/", "/api/warehouse/purchase-invoices/3/receive/",
+                 "/api/warehouse/supplier-payments/", "/api/warehouse/supplier-payments/2/apply/",
+                 "/api/warehouse/supplier-opening-debts/", "/api/warehouse/rolls/7/pay-supplier/")
+        for path in waits:
+            self.assertEqual(area_of(path, "POST"), "WAREHOUSE", path)
+        free = ("/api/finance/expense-entries/", "/api/finance/cash/", "/api/finance/tax-rates/1/",
+                "/api/finance/period/", "/api/warehouse/materials/count/", "/api/warehouse/waste/",
+                "/api/warehouse/materials/", "/api/warehouse/transfers/", "/api/warehouse/supplies/preview/")
+        for path in free:
+            self.assertIsNone(area_of(path, "POST"), path)
+        self.assertIsNone(area_of("/api/warehouse/supplies/", "GET"))
 
     def test_sales_go_without_consent(self):
         r = self.as_(self.admin).post("/api/sales/receipts/checkout/", {

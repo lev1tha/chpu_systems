@@ -166,9 +166,6 @@ export default function PayDebtModal({ receipt, onClose, onPaid }) {
             {t("receiptsV2.useChange")}
             {avail > 0 && <strong style={{ color: "var(--accent-ink)" }}>{formatMoney(avail)}</strong>}
           </label>
-          <p className="field-hint">
-            {avail === null ? t("receiptsV2.useChangeUnknown") : t("receiptsV2.useChangeHint")}
-          </p>
         </div>
       )}
 
@@ -176,7 +173,6 @@ export default function PayDebtModal({ receipt, onClose, onPaid }) {
         style={{ marginTop: 10 }}
         label={useChange ? t("receiptsV2.cashBrought") : t("receipts.payAmount")}
         required={!useChange}
-        hint={useChange ? t("receiptsV2.cashBroughtHint") : t("receipts.payHint")}
         error={errors.amount || (amount !== "" && !valid ? t("cash.needAmount") : undefined)}
       >
         <input

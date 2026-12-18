@@ -66,9 +66,6 @@ export default function CustomerOrders() {
           <div className="value" style={{ color: totalDebt > 0 ? "var(--danger-ink)" : "var(--ok-ink)" }}>
             {som(totalDebt)}
           </div>
-          {totalDebt > 0 && (
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{t("myOrders.debtHint")}</div>
-          )}
         </div>
         {/* Плитка появляется, только когда сдача есть: пустая строка «0 сом»
             рядом с долгом ничего не объясняет и лишь занимает экран. */}
@@ -76,14 +73,12 @@ export default function CustomerOrders() {
           <div className="stat">
             <div className="label">{t("myOrders.changeDue")}</div>
             <div className="value" style={{ color: "var(--accent-ink)" }}>{som(totalChange)}</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{t("myOrders.changeHint")}</div>
           </div>
         )}
         {Number(summary?.advance_balance) > 0 && (
           <div className="stat">
             <div className="label">{t("myOrders.advanceTitle")}</div>
             <div className="value" style={{ color: "var(--accent-ink)" }}>{som(summary.advance_balance)}</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{t("myOrders.advanceHint")}</div>
           </div>
         )}
       </div>

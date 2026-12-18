@@ -100,8 +100,6 @@ export default function PayrollRulesModal({ employee, month, readOnly, onClose, 
       onClose={onClose}
       footer={<button onClick={onClose}>{t("common.close")}</button>}
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>{t("payroll.rulesHint")}</p>
-
       {!form && !readOnly && (
         <div className="row" style={{ margin: "6px 0 12px" }}>
           <button onClick={() => { setError(""); setForm(blank()); }}>+ {t("payroll.rulesAdd")}</button>
@@ -111,7 +109,7 @@ export default function PayrollRulesModal({ employee, month, readOnly, onClose, 
       {form && (
         <div className="card" style={{ background: "var(--primary-soft)", margin: "6px 0 12px" }}>
           <div className="row">
-            <Field style={{ width: 170 }} label={t("payroll.rulesFrom")} hint={t("payroll.rulesFromHint")}>
+            <Field style={{ width: 170 }} label={t("payroll.rulesFrom")}>
               <input type="month" value={form.valid_from} disabled={!!form.id}
                 onChange={(e) => setForm({ ...form, valid_from: e.target.value })} />
             </Field>
@@ -122,7 +120,6 @@ export default function PayrollRulesModal({ employee, month, readOnly, onClose, 
           </div>
 
           <h4 style={{ margin: "6px 0 2px" }}>{t("payroll.percents")}</h4>
-          <p className="muted" style={{ fontSize: 12, margin: "0 0 6px" }}>{t("payroll.percentsHint")}</p>
           {form.rates.map((r, i) => (
             <div className="row" key={i} style={{ alignItems: "flex-end", gap: 8, margin: "0 0 4px" }}>
               <Field style={{ margin: 0, minWidth: 240 }} label={i === 0 ? t("payroll.work") : undefined}>
@@ -149,7 +146,6 @@ export default function PayrollRulesModal({ employee, month, readOnly, onClose, 
           </button>
 
           <h4 style={{ margin: "12px 0 2px" }}>{t("payroll.bonus")}</h4>
-          <p className="muted" style={{ fontSize: 12, margin: "0 0 6px" }}>{t("payroll.bonusHint")}</p>
           <div className="row">
             <Field className="grow" label={t("payroll.bonusMetric")}>
               <select value={form.bonus_metric} onChange={(e) => setForm({ ...form, bonus_metric: e.target.value })}>

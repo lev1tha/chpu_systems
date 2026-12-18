@@ -80,7 +80,6 @@ export default function GiveChangeModal({ receipt, onClose, onGiven }) {
             {t("receipts.changeAll")}
           </button>
         </div>
-        <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>{t("receipts.changeHint")}</p>
       </div>
 
       <Field label={t("receiptsV2.changeAccount")}>

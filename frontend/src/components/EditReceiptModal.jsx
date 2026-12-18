@@ -323,7 +323,7 @@ export default function EditReceiptModal({ receipt, onClose, onSaved }) {
         />
       </Field>
 
-      <Field label={t("checkout.orderDate")} hint={t("receipts.editDateHint")} error={errors.order_date}>
+      <Field label={t("checkout.orderDate")} error={errors.order_date}>
         <input
           type="date"
           value={orderDate}
@@ -380,9 +380,6 @@ export default function EditReceiptModal({ receipt, onClose, onSaved }) {
                   {l.remove ? t("receipts.editItemRestore") : t("common.delete")}
                 </button>
               </div>
-              {l.pairWork != null && (
-                <p className="muted" style={{ fontSize: 12, margin: "0 0 6px" }}>{t("receipts.editPairHint")}</p>
-              )}
               {/* Размеры детали: ширина × длина одной детали, сколько деталей,
                   проходов, на каком станке. Количество сервер пересчитает сам. */}
               {l.dims && (
@@ -515,10 +512,6 @@ export default function EditReceiptModal({ receipt, onClose, onSaved }) {
         </div>
       )}
 
-      {lines.some((l) => l.dims) && (
-        <p className="muted" style={{ fontSize: 12 }}>{t("receiptsV2.editDimsHint")}</p>
-      )}
-      <p className="muted" style={{ fontSize: 12 }}>{t("receipts.editItemsHint")}</p>
     </Modal>
   );
 }

@@ -111,9 +111,6 @@ export default function RefManager({ title, endpoint, options = [], onDone, onCl
           </div>
         );
       })}
-      <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>
-        {t("warehouse.refManagerHint")}
-      </p>
     </Modal>
   );
 }

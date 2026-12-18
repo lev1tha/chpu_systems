@@ -52,7 +52,6 @@ export default function ExpenseKindModal({ kind, period, settings, onClose, onCh
   // месяц выбытия), дешевле — сразу расход. Решает сервер по порогу.
   const isCapex = kind.role === "CAPEX";
   const accrued = kind.basis === "accrued";
-  const threshold = settings?.capitalization_threshold;
   const [editing, setEditing] = useState(null);
   // Ошибки ввода суммы — рядом с полем (форма добавления и форма правки).
   const [addErr, setAddErr] = useState("");
@@ -215,7 +214,6 @@ export default function ExpenseKindModal({ kind, period, settings, onClose, onCh
         {period?.date_from
           ? t("kinds.periodHint", { from: period.date_from, to: period.date_to })
           : t("kinds.allTimeHint")}
-        {isCapex && ` · ${t("kinds.capexRoleHint")}`}
         {period?.date_from && ` · ${accrued ? t("kinds.accruedBasis") : t("kinds.paidBasis")}`}
       </p>
 
@@ -285,14 +283,6 @@ export default function ExpenseKindModal({ kind, period, settings, onClose, onCh
             </Field>
           )}
         </div>
-        <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("expenses.periodHint")}</p>
-        {isCapex && (
-          <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
-            {threshold != null
-              ? t("expenses.capexHint", { threshold: som(threshold) })
-              : t("expenses.capexHintNoValue")}
-          </p>
-        )}
         {isCapex && (
           <label className="field" style={{ display: "flex", alignItems: "center", gap: 8, margin: "8px 0 0" }}>
             <input
@@ -302,12 +292,6 @@ export default function ExpenseKindModal({ kind, period, settings, onClose, onCh
             />
             {t("assetCard.checkbox")}
           </label>
-        )}
-        {isCapex && form.installment && (
-          <p className="muted" style={{ fontSize: 12, margin: "2px 0 0" }}>{t("assetCard.hint")}</p>
-        )}
-        {kind.moves_cash === false && (
-          <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>{t("expenses.noCashKind")}</p>
         )}
         <Field style={{ marginTop: 8, marginBottom: 0 }} label={t("expenses.note")}>
           <input
@@ -388,11 +372,6 @@ export default function ExpenseKindModal({ kind, period, settings, onClose, onCh
                     </>
                   )}
                 </div>
-                {editing.is_capitalized && (
-                  <p className="muted" style={{ fontSize: 12, margin: "-4px 0 8px" }}>
-                    {t("expenses.depreciateUntilHint")}
-                  </p>
-                )}
                 <Field label={t("expenses.note")}>
                   <input
                     value={editing.note || ""}

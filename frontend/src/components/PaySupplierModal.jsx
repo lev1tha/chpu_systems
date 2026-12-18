@@ -125,9 +125,7 @@ export default function PaySupplierModal({ row, onClose, onPaid }) {
       }
     >
       <p style={{ marginTop: 0 }}><strong>{row.label}</strong>{row.supplier ? ` · ${row.supplier}` : ""}</p>
-      {advance ? (
-        <p className="muted" style={{ fontSize: 13 }}>{t("suppliers.advanceHint")}</p>
-      ) : (
+      {advance ? null : (
         <div className="crow">
           <span className="k">{t("suppliersDebt.owed")}</span>
           <strong style={{ color: "var(--danger-ink)" }}>

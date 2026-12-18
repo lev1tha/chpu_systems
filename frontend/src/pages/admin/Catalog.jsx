@@ -877,9 +877,6 @@ export default function Catalog({ onShelf, onHistory, onChanged }) {
                 </button>
               ))}
             </div>
-            <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>
-              {matForm === "PIECE" ? t("warehouse.formPieceHint") : t("warehouse.rollHint")}
-            </p>
           </div>
 
           {!editing.is_roll_material ? (
@@ -962,9 +959,6 @@ export default function Catalog({ onShelf, onHistory, onChanged }) {
                     <NumField grow label={`${t("warehouse.rollWidth")} *`} value={editing.roll_width} onChange={setF("roll_width")} />
                     <NumField grow label={t("warehouse.retailPerPm")} value={editing.price_per_pm} onChange={setF("price_per_pm")} />
                   </div>
-                  <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
-                    {t("warehouse.rollWidthHint")}
-                  </p>
                   {/* Ширина у рулона обязательна — сервер без неё карточку не
                       сохранит. Раньше пустая ширина проходила, а материал потом
                       МОЛЧА продавался по площади, как лист. Об этом говорим
@@ -981,9 +975,6 @@ export default function Catalog({ onShelf, onHistory, onChanged }) {
                     <NumField grow label={t("rollArea.catalogField")} value={editing.price_per_sqm} onChange={setF("price_per_sqm")} />
                     <NumField grow label={t("pricing.cutRatePm")} value={editing.cut_rate_per_pm} onChange={setF("cut_rate_per_pm")} />
                   </div>
-                  <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
-                    {t("rollArea.catalogHint")}
-                  </p>
                 </>
               ) : (
                 <>
@@ -997,9 +988,6 @@ export default function Catalog({ onShelf, onHistory, onChanged }) {
                     <NumField grow label={t("warehouse.retailPerSqm")} value={editing.price_per_sqm} onChange={setSqmPrice} />
                     <NumField grow label={t("warehouse.retailPerSheet", { unit: wholeUnit })} value={editing.piece_price} onChange={setPiecePrice} />
                   </div>
-                  <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
-                    {t("warehouse.piecePriceHint", { unit: wholeUnit })}
-                  </p>
                   {/* Цены назначены порознь — показываем, во что лист обходится
                       по метражу. Это ответ на «а не продаю ли я лист дешевле,
                       чем тот же метраж кусками»: сравнивать 4376 сом/лист и
@@ -1018,16 +1006,7 @@ export default function Catalog({ onShelf, onHistory, onChanged }) {
                         обрезки — в себестоимость заказа. Пусто — как раньше. */}
                     <NumField grow label={t("stock2.kim")} value={editing.kim_percent} onChange={setF("kim_percent")} />
                   </div>
-                  <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>{t("stock2.kimHint")}</p>
                 </>
-              )}
-              {/* Подсказка про пересчёт по площади ЛИСТА — только у листа.
-                  У рулона пара считается по ширине, и площадь листа, оставшаяся
-                  в карточке от прежней формы, объясняла бы не ту арифметику. */}
-              {matForm !== "ROLL" && sheetArea > 0 && (
-                <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
-                  {t("warehouse.sheetAreaHint", { area: round2(sheetArea) })}
-                </p>
               )}
               {/* Размер листа обязателен — сервер без него карточку не сохранит,
                   как и рулон без ширины. Говорим здесь, до кнопки, а не тостом
@@ -1061,7 +1040,6 @@ export default function Catalog({ onShelf, onHistory, onChanged }) {
                   onChange={setF("reorder_to")}
                 />
               </div>
-              <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>{t("stock2.minStockHint")}</p>
 
               {/* Опт рулону не нужен: его единица продажи — погонный метр, а
                   «оптом от 5 рулонов» никто не считает. Сама цена за лист
@@ -1074,7 +1052,6 @@ export default function Catalog({ onShelf, onHistory, onChanged }) {
                 <NumField grow label={t("warehouse.wholesalePrice", { unit: wholeUnit })} value={editing.wholesale_price} onChange={setF("wholesale_price")} />
                 <NumField grow label={t("warehouse.wholesaleMin", { unit: wholeUnit })} value={editing.wholesale_min_qty} onChange={setF("wholesale_min_qty")} />
               </div>
-              <p className="muted" style={{ fontSize: 12 }}>{t("warehouse.wholesaleHint")}</p>
               <PriceTiersEditor
                 tiers={editing.price_tiers}
                 unit={wholeUnit}
@@ -1089,7 +1066,7 @@ export default function Catalog({ onShelf, onHistory, onChanged }) {
 
           {editing.id != null && (
             <p className="muted" style={{ fontSize: 12, marginTop: 14 }}>
-              {t("common.quantity")}: {editing.quantity ?? 0} — {t("warehouse.qtyNote")}
+              {t("common.quantity")}: {editing.quantity ?? 0}
             </p>
           )}
         </Modal>

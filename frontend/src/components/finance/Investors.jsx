@@ -72,14 +72,13 @@ export function InvestorForm({ person, onClose, onSaved }) {
       <Field label={t("investors.name")} required error={err}><input autoFocus value={f.name} onChange={(e) => { set({ name: e.target.value }); setErr(""); }} /></Field>
       {!more && (
         <>
-          <p className="fin-info">{t("investors.simpleRule")}</p>
           <button type="button" className="ghost fin-more" onClick={() => setMore(true)}>{t("investors.more")}</button>
         </>
       )}
       {more && (
         <>
           {logins.length > 0 && (
-            <Field label={t("investors.login")} hint={t("investors.loginHint")}>
+            <Field label={t("investors.login")}>
               <select value={f.user} onChange={(e) => set({ user: e.target.value ? Number(e.target.value) : "" })}>
                 <option value="">—</option>
                 {logins.map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
@@ -88,7 +87,6 @@ export function InvestorForm({ person, onClose, onSaved }) {
           )}
           <Field label={t("investors.phone")}><input value={f.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
       <h3 style={{ margin: "10px 0 4px" }}>{t("investors.rule")}</h3>
-      <p className="muted" style={{ fontSize: 13, margin: "0 0 8px" }}>{t("investors.ruleHint")}</p>
       <div className="op-pills" role="group" aria-label={t("investors.rule")}>
         {Object.entries(PRESETS).map(([k, p]) => (
           <button key={k} type="button" aria-pressed={same(p)} className={same(p) ? "on" : ""} onClick={() => set({ ...CLEAN, ...p, payout: k === "NET" ? "MONTH" : f.payout })}>
@@ -97,7 +95,6 @@ export function InvestorForm({ person, onClose, onSaved }) {
         ))}
       </div>
       <div className="op-grid" style={{ marginTop: 12 }}>
-        {f.profit_base === "NET" && <p className="fin-info full" style={{ marginTop: 0 }}>{t("investors.netRule")}</p>}
         {f.profit_base !== "NET" && <Field label={t("investors.order")}>
           <select value={f.return_order} onChange={(e) => set({ return_order: e.target.value })}>
             <option value="PRO_RATA">{t("investors.orderProRata")}</option>
@@ -236,7 +233,6 @@ export default function Investors({ readOnly, reloadKey, onOpen }) {
         <h3 style={{ margin: 0 }}>{t("investors.title")}</h3>
         {!readOnly && <button type="button" className="secondary" onClick={() => setAdding(true)}>+ {t("investors.add")}</button>}
       </div>
-      <p className="muted" style={{ fontSize: 13 }}>{t("investors.hint")}</p>
       <DataTable columns={columns} rows={shown} onRowClick={(r) => onOpen(r.id)} />
       {rows.some((r) => r.is_archived) && (
         <button type="button" className="ghost" onClick={() => setHidden(!hidden)}>{t(hidden ? "investors.hideArchived" : "investors.showArchived")}</button>

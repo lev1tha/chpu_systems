@@ -61,14 +61,12 @@ export default function SettingsTab({ settings, onSettings, lock, onLock, kinds,
   return (
     <div className="set-list">
       <SetRow title={t("fin3.articles")} value={kinds.filter((k) => !k.is_archived).length}>
-          <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("fin3.articlesHint")}</p>
           {SECTIONS.map(({ block }) => {
             const mine = kinds.filter((k) => sectionOf(k) === block && !k.is_archived);
             if (!mine.length && block === "BELOW") return null;
             return (
               <details key={block} className="fin-kinds">
                 <summary>{sectionName(t, block)} — {mine.length}</summary>
-                <p className="muted" style={{ fontSize: 13, margin: "4px 0" }}>{t(`fin3.section.${block}.hint`)}</p>
                 {mine.map((k) => (
                   <div key={k.id} className="kind-line">
                     <button type="button" className="ghost kind-row" onClick={() => setOpenKind(k)}>
@@ -95,7 +93,6 @@ export default function SettingsTab({ settings, onSettings, lock, onLock, kinds,
       <SetRow title={t("recurring.title")}><RecurringExpenses kinds={kinds} readOnly={readOnly} onChanged={onChanged} /></SetRow>
       <SetRow title={t("investors.title")}><Investors readOnly={readOnly} reloadKey={revision} onOpen={onOpenInvestor} /></SetRow>
       <SetRow title={t("period.title")} value={lock.closed_through ? t("period.closedThrough", { date: formatDate(lock.closed_through) }) : t("stock3.periodOpen")}>
-            <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("period.hint")}</p>
             {lock.closed_through ? (
               <p style={{ margin: "0 0 12px", color: "var(--accent-ink)", fontWeight: 600 }}>
                 <Icon name="lock" size={15} /> {t("period.closedThrough", { date: formatDate(lock.closed_through) })}
@@ -118,7 +115,7 @@ export default function SettingsTab({ settings, onSettings, lock, onLock, kinds,
       </SetRow>
       <SetRow title={t("assetTax.title")}><AssetPayrollSettings settings={settings} readOnly={readOnly} onSettings={onSettings} onChanged={onChanged} /></SetRow>
       <SetRow title={t("fin3.cargoDefault")} value={t(`cargo.basis_${settings.cargo_basis}`)}>
-            <Field style={{ margin: 0, maxWidth: 280 }} label={t("cargo.basis")} hint={t("fin3.cargoDefaultHint")}>
+            <Field style={{ margin: 0, maxWidth: 280 }} label={t("cargo.basis")}>
               <select value={settings.cargo_basis} disabled={readOnly} onChange={(e) => save("cargo_basis", e.target.value)}>
                 {["SUM", "AREA", "QTY"].map((b) => <option key={b} value={b}>{t(`cargo.basis_${b}`)}</option>)}
               </select>
@@ -126,7 +123,7 @@ export default function SettingsTab({ settings, onSettings, lock, onLock, kinds,
           
       </SetRow>
       <SetRow title={t("finance.referralTitle")} value={Number(settings.referral_bonus) ? som(settings.referral_bonus) : "—"}>
-            <Field style={{ margin: 0, maxWidth: 280 }} label={t("finance.referralBonus")} hint={t("finance.referralHint")}>
+            <Field style={{ margin: 0, maxWidth: 280 }} label={t("finance.referralBonus")}>
               <input type="number" inputMode="decimal" defaultValue={settings.referral_bonus ?? ""} disabled={readOnly}
                 onBlur={(e) => Number(e.target.value || 0) !== Number(settings.referral_bonus) && save("referral_bonus", Number(e.target.value || 0))} />
             </Field>

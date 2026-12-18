@@ -127,8 +127,6 @@ export default function RefundModal({ receipt, onClose, onDone }) {
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("receipts.refundHint")}</p>
-
       <div className="field">
         <div className="row" style={{ justifyContent: "space-between", margin: "0 0 6px" }}>
           <label style={{ margin: 0 }}>{t("receipts.refundPick")}</label>
@@ -197,7 +195,7 @@ export default function RefundModal({ receipt, onClose, onDone }) {
 
       {/* Счёт нужен, только когда часть возврата уходит деньгами. */}
       {moneyBack > 0 && (
-        <Field label={t("receiptsV2.refundAccount")} hint={t("receiptsV2.refundAccountHint")}>
+        <Field label={t("receiptsV2.refundAccount")}>
           <select value={account} onChange={(e) => setAccount(e.target.value)}>
             <option value="">{t("receiptsV2.accountDefault")}</option>
             <option value="CASH">{t("checkout.cash")}</option>
@@ -239,9 +237,6 @@ export default function RefundModal({ receipt, onClose, onDone }) {
           <span className="k">{t("receipts.refundMoney")}</span>
           <span>{som(moneyBack)}</span>
         </div>
-        {sum > moneyBack && (
-          <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>{t("receipts.refundDebtHint")}</p>
-        )}
       </div>
     </Modal>
   );

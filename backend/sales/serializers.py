@@ -199,6 +199,7 @@ class TransactionItemSerializer(serializers.ModelSerializer):
 class ReceiptSerializer(serializers.ModelSerializer):
     items = TransactionItemSerializer(many=True, read_only=True)
     client_name = serializers.CharField(source="client.display_name", read_only=True)
+    client_phone = serializers.CharField(source="client.phone", read_only=True, default="")
     cashier_name = serializers.CharField(source="cashier.username", read_only=True)
     cashier_role = serializers.CharField(source="cashier.get_role_display", read_only=True)
     payment_method_display = serializers.CharField(source="get_payment_method_display", read_only=True)
@@ -247,6 +248,7 @@ class ReceiptSerializer(serializers.ModelSerializer):
             "title",
             "client",
             "client_name",
+            "client_phone",
             "cashier",
             "cashier_name",
             "cashier_role",

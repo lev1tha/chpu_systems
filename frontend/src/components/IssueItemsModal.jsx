@@ -80,8 +80,6 @@ export default function IssueItemsModal({ receipt, onClose, onDone }) {
         </>
       }
     >
-      <p className="muted" style={{ fontSize: 13, marginTop: -6 }}>{t("issue.hint")}</p>
-
       <div className="row" style={{ justifyContent: "flex-end", margin: "0 0 6px" }}>
         <button
           type="button"

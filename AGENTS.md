@@ -166,7 +166,7 @@ bash -n deploy/backup.sh deploy/restore_check.sh deploy/staging_refresh.sh && sh
 
 **Версии прода и стенда здесь не проверялись.** Последние известные: прод `7ce458d`, стенд `210e7d3`. Перед выкладкой смотреть `git rev-parse --short HEAD` на сервере.
 
-**Не в git:** `AGENTS.md`, `docs/user-guide/`, `historical_audit/`, `Инструкция ЧПУ Система.pdf`, правки `.claude/launch.json` (`guide-backend`/`guide-frontend`).
+**Не в git:** `docs/user-guide/`, `historical_audit/`, `Инструкция ЧПУ Система.pdf`, правки `.claude/launch.json` (`guide-backend`/`guide-frontend`).
 
 ### 1. Выкладка и инфраструктура
 - Сначала стенд, затем прод — по чек-листу `docs/DEPLOY.md`, с копией базы. Миграций относительно `602ea70` — 12.

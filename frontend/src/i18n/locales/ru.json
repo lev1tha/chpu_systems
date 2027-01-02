@@ -582,7 +582,7 @@
     "sellWhole": "Весь лист",
     "sellByArea": "Отрезать кусок",
     "pieceUnit": "шт",
-    "runningMeters": "Длина кривой, пог.м",
+    "runningMeters": "Общая длина кривой, пог.м",
     "matPriceLabel": "Цена материала, сом/кв.м",
     "cutRateLabel": "Ставка резки, сом/пог.м",
     "installRateLabel": "Ставка работы, сом/кв.м",

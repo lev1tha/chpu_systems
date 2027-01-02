@@ -582,7 +582,7 @@
     "sellWhole": "Бүт лист",
     "sellByArea": "Кесип берүү",
     "pieceUnit": "даана",
-    "runningMeters": "Ийри сызыктын узундугу, чарчы эмес м",
+    "runningMeters": "Ийри сызыктын жалпы узундугу, п.м",
     "matPriceLabel": "Материал баасы, сом/кв.м",
     "cutRateLabel": "Кесүү баасы, сом/пог.м",
     "installRateLabel": "Иштин баасы, сом/кв.м",

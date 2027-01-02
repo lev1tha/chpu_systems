@@ -1975,7 +1975,7 @@ export default function Checkout() {
   // 12 одинаковых деталей — одна позиция. Площадь и длина реза считаются на все
   // детали и округляются один раз — как на сервере; проходы умножают ставку.
   const cutParts =
-    cut && (cut.engraving || (isMatModal && CUT_MODES.includes(cut.mode)))
+    cut && cut.engraving
       ? Math.min(1000, Math.max(1, Math.floor(Number(cut.parts)) || 1))
       : 1;
   const cutPasses = cut?.engraving ? Math.min(20, Math.max(1, Math.floor(Number(cut.passes)) || 1)) : 1;
@@ -3602,18 +3602,6 @@ export default function Checkout() {
                   {t("supply.area")}: <strong>{cutArea} {t("unit.SQM")}</strong>
                   {cutParts > 1 ? ` (${cut.width} × ${cut.length} × ${cutParts})` : ""}
                 </p>
-              )}
-              {/* «Деталей, шт»: 12 одинаковых деталей — одна позиция, а не двенадцать.
-                  Площадь и длина реза умножаются на число деталей. */}
-              {isMatModal && CUT_MODES.includes(cut.mode) && (
-                <Field label={t("checkout2.parts")}>
-                  <input
-                    type="number" inputMode="numeric" min="1" step="1"
-                    value={cut.parts ?? ""}
-                    placeholder="1"
-                    onChange={(e) => setCut({ ...cut, parts: e.target.value })}
-                  />
-                </Field>
               )}
               {/* Длина кривой — необязательна: пусто — продаём только материал по кв.м. */}
               {isMatModal && cut.mode === "CURVE" && (

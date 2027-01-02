@@ -9,11 +9,12 @@ const ceilSom = (v) => Math.max(0, Math.ceil((Number(v) || 0) - 1e-6));
 
 /** Сумма строки по правилам — порядок как на сервере: расчёт → минимум (если
  * строка не бесплатная) → ×(1+срочность) → ×(1−скидка) → вверх до сома. */
-export function applyRules(raw, { minimum = 0, urgency = 0, discount = 0 } = {}) {
+export function applyRules(raw, { minimum = 0, urgency = 0, discount = 0, discountAmount = 0 } = {}) {
   let amount = num(raw);
   if (num(minimum) > 0 && amount > 0 && amount < num(minimum)) amount = num(minimum);
   amount = (amount * (100 + num(urgency))) / 100;
   amount = (amount * (100 - num(discount))) / 100;
+  if (num(discountAmount) > 0) amount = Math.max(0, amount - num(discountAmount));
   return ceilSom(amount);
 }
 
@@ -23,6 +24,7 @@ export function itemRules(item) {
     minimum: item.min_amount,
     urgency: item.urgency_percent,
     discount: item.discount_percent,
+    discountAmount: item.discount_amount,
   };
 }
 
@@ -42,7 +44,9 @@ export function rulesLabel(receipt, t) {
   const parts = [];
   if (receipt.is_urgent && num(receipt.urgency_percent) > 0)
     parts.push(t("checkout.rulesUrgency", { n: formatNumber(receipt.urgency_percent, { max: 2 }) }));
-  if (num(receipt.discount_percent) > 0)
+  if (num(receipt.discount_amount) > 0)
+    parts.push(t("checkout.rulesDiscountAmount", { n: formatNumber(receipt.discount_amount, { max: 2 }) }));
+  else if (num(receipt.discount_percent) > 0)
     parts.push(t("checkout.rulesDiscount", { n: formatNumber(receipt.discount_percent, { max: 2 }) }));
   if ((receipt.items || []).some((i) => i.min_applied)) parts.push(t("checkout.rulesMinimum"));
   return parts.join(" · ");

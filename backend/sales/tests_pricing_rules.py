@@ -15,7 +15,13 @@ from accounts.models import User
 from audit.models import AuditLog
 from clients.models import Client
 from sales.models import Receipt, TransactionItem
-from sales.pricing_rules import LineRules, price_for, target_total
+from sales.pricing_rules import (
+    LineRules,
+    allocate_discount_amount,
+    price_for,
+    rules_summary,
+    target_total,
+)
 from services.models import PricingSettings, PrintingService
 from warehouse.models import Material, Roll
 from warehouse.rolls import receive_lot
@@ -371,3 +377,262 @@ class PricingRulesApiTests(APITestCase):
     def test_no_warning_at_catalog_price(self):
         r = self._checkout([{"type": "MATERIAL", "material": self.sheet.id, "quantity": 1, "mode": "PIECE"}])
         self.assertEqual([w for w in r.data["warnings"] if w["code"] == "below_cost"], [])
+
+
+class DiscountAmountTests(APITestCase):
+    """Фиксированная скидка на заказ в сомах (`discount_amount`)."""
+
+    def setUp(self):
+        from clients.models import ClientPrice
+        from warehouse.models import Leftover
+
+        self.admin = User.objects.create_user(username="da_admin", password="x", role=User.Role.ADMIN)
+        self.store = User.objects.create_user(username="da_store", password="x", role=User.Role.STOREKEEPER)
+        self.sheet = Material.objects.create(
+            name="Акрил DA", unit=Material.Unit.SQM, is_roll_material=True,
+            sheet_width=Decimal("1.22"), sheet_height=Decimal("2.44"),
+            price_per_sqm=Decimal("1250"), piece_price=Decimal("3700"),
+        )
+        receive_lot(self.sheet, form=Roll.Form.SHEET, width=Decimal("1.22"), height=Decimal("2.44"),
+                    sheet_count=Decimal("10"), purchase_cost=Decimal("35000"))
+        self.cutting = PrintingService.objects.create(
+            name="Резка ЧПУ DA", kind=PrintingService.Kind.CUTTING, rate_per_pm=Decimal("600"),
+        )
+        self.install = PrintingService.objects.create(
+            name="Монтаж DA", kind=PrintingService.Kind.OTHER, base_price=Decimal("580"),
+        )
+        self.waste = PrintingService.objects.create(
+            name="Отходы DA", kind=PrintingService.Kind.WASTE, base_price=Decimal("0"),
+        )
+        self.regular = Client.objects.create(
+            full_name="Постоянный DA", phone="+996555000222", discount_percent=Decimal("10"),
+        )
+        self.contract = ClientPrice.objects.create(
+            client=self.regular, material=self.sheet, sale_mode="PIECE", price=Decimal("3000"),
+        )
+        self.leftover = Leftover.objects.create(
+            material=self.sheet, measure=Leftover.Measure.SQM,
+            width=Decimal("0.5"), length=Decimal("0.5"),
+            pieces=2, pieces_left=2, created_by=self.admin,
+        )
+
+    def _sign_items(self):
+        return [
+            {"type": "SERVICE", "service": self.cutting.id, "material": self.sheet.id,
+             "width": "1.2", "length": "2", "running_meters": "3"},
+            {"type": "SERVICE", "service": self.install.id, "quantity": 1},
+        ]
+
+    def _checkout(self, items, user=None, **extra):
+        self.client.force_authenticate(user or self.admin)
+        body = {"payment_method": "CASH", "pay_full": True, "items": items, **extra}
+        return self.client.post(CHECKOUT, body, format="json")
+
+    def _preview(self, items, user=None, **extra):
+        self.client.force_authenticate(user or self.admin)
+        body = {"payment_method": "CASH", "pay_full": True, "items": items, **extra}
+        return self.client.post("/api/sales/receipts/preview/", body, format="json")
+
+    # --- юнит-тест allocate_discount_amount --------------------------------
+    def test_allocate_discount_amount_cases(self):
+        D = Decimal
+        # Пропорциональное распределение и остатки
+        shares = allocate_discount_amount([D("1000"), D("1000"), D("1000")], D("100"))
+        self.assertEqual(sum(shares), D("100"))
+        self.assertEqual(sorted(shares), [D("33"), D("33"), D("34")])
+        # Нулевая строка ничего не получает
+        shares = allocate_discount_amount([D("0"), D("200"), D("800")], D("100"))
+        self.assertEqual(shares, [D("0"), D("20"), D("80")])
+        # 100 % скидка
+        self.assertEqual(allocate_discount_amount([D("300"), D("700")], D("1000")), [D("300"), D("700")])
+        # Скидка больше суммы зажимается
+        self.assertEqual(allocate_discount_amount([D("300"), D("700")], D("5000")), [D("300"), D("700")])
+        # Дробная скидка: ceil(1000 - 10.5) = 990 → скидка 10
+        self.assertEqual(allocate_discount_amount([D("400"), D("600")], D("10.5")), [D("4"), D("6")])
+        # Пусто / 0
+        self.assertEqual(allocate_discount_amount([], D("50")), [])
+        self.assertEqual(allocate_discount_amount([D("100")], D("0")), [D("0")])
+
+    # --- preview + checkout на многострочном заказе ------------------------
+    def test_preview_and_checkout_multiline(self):
+        # 1 800 + 3 000 + 580 = 5 380; − 380 = 5 000
+        prev = self._preview(self._sign_items(), discount_amount="380")
+        self.assertEqual(prev.status_code, 200, prev.data)
+        self.assertEqual(Decimal(prev.data["total_price"]), Decimal("5000"))
+        self.assertEqual(Decimal(prev.data["discount_amount"]), Decimal("380"))
+
+        r = self._checkout(self._sign_items(), discount_amount="380")
+        self.assertEqual(r.status_code, 201, r.data)
+        receipt = Receipt.objects.get(pk=r.data["id"])
+        self.assertEqual(receipt.total_price, Decimal("5000"))
+        self.assertEqual(receipt.discount_amount, Decimal("380"))
+        self.assertEqual(receipt.discount_percent, Decimal("0"))
+        lines_sum = sum((i.sold_total for i in receipt.items.all()), Decimal("0"))
+        self.assertEqual(lines_sum, Decimal("5000"))
+        self.assertEqual(sum((i.discount_amount or Decimal("0") for i in receipt.items.all()), Decimal("0")), Decimal("380"))
+        summary = rules_summary()
+        self.assertEqual(summary["discount"]["amount"], Decimal("380.00"))
+
+    # --- перекрытие скидки клиента (в т.ч. 0) ------------------------------
+    def test_overrides_client_percent_discount(self):
+        # С discount_amount=0 скидка клиента 10 % снимается полностью
+        r = self._checkout(self._sign_items(), client_id=self.regular.id, discount_amount="0")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Decimal(r.data["total_price"]), Decimal("5380"))
+        self.assertEqual(Decimal(r.data["discount_percent"]), Decimal("0"))
+        self.assertEqual(Decimal(r.data["discount_amount"]), Decimal("0"))
+
+        # С discount_amount=200 применяется ровно 200 вместо 10 %
+        r = self._checkout(self._sign_items(), client_id=self.regular.id, discount_amount="200")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Decimal(r.data["total_price"]), Decimal("5180"))
+        self.assertEqual(Decimal(r.data["discount_percent"]), Decimal("0"))
+
+    # --- ручная цена, договорная цена и кусок с полки ----------------------
+    def test_applies_to_manual_contract_and_leftover(self):
+        items = [
+            # ручная цена 1 000
+            {"type": "SERVICE", "service": self.install.id, "quantity": 1, "cut_rate": "1000"},
+            # договорная цена 3 000
+            {"type": "MATERIAL", "material": self.sheet.id, "quantity": 1, "mode": "PIECE"},
+            # кусок с полки 500
+            {"type": "SERVICE", "service": self.waste.id, "leftover": self.leftover.id,
+             "quantity": 1, "cut_rate": "500"},
+        ]
+        # 1 000 + 3 000 + 500 = 4 500; − 500 = 4 000
+        r = self._checkout(items, client_id=self.regular.id, discount_amount="500")
+        self.assertEqual(r.status_code, 201, r.data)
+        receipt = Receipt.objects.get(pk=r.data["id"])
+        self.assertEqual(receipt.total_price, Decimal("4000"))
+        self.assertEqual(sum((i.sold_total for i in receipt.items.all()), Decimal("0")), Decimal("4000"))
+
+    # --- валидация и права --------------------------------------------------
+    def test_validation_and_permissions(self):
+        # Скидка больше суммы заказа → 400
+        r = self._checkout([{"type": "SERVICE", "service": self.install.id, "quantity": 1}],
+                           discount_amount="600")
+        self.assertEqual(r.status_code, 400, r.data)
+        # Отрицательная скидка → 400
+        r = self._checkout([{"type": "SERVICE", "service": self.install.id, "quantity": 1}],
+                           discount_amount="-10")
+        self.assertEqual(r.status_code, 400, r.data)
+        # Оба поля сразу → 400
+        r = self._checkout([{"type": "SERVICE", "service": self.install.id, "quantity": 1}],
+                           discount_percent="5", discount_amount="50")
+        self.assertEqual(r.status_code, 400, r.data)
+        # Складовщик не может задавать discount_amount → 403
+        r = self._checkout([{"type": "SERVICE", "service": self.install.id, "quantity": 1}],
+                           user=self.store, discount_amount="50")
+        self.assertEqual(r.status_code, 403, r.data)
+        r = self._checkout([{"type": "SERVICE", "service": self.install.id, "quantity": 1}],
+                           user=self.store, discount_amount="0")
+        self.assertEqual(r.status_code, 403, r.data)
+
+    # --- срочность, ORDER-округление, ORDER-минимум и гарантия -------------
+    def test_with_urgency_order_rounding_order_minimum_and_warranty(self):
+        s = PricingSettings.load()
+        s.urgency_percent = Decimal("10")
+        s.min_line_amount = Decimal("1000")
+        s.min_mode = PricingSettings.MinMode.ORDER
+        s.rounding_mode = PricingSettings.Rounding.ORDER
+        s.save()
+
+        # Монтаж 580 → ORDER-минимум 1 000 → срочность +10 % = 1 100; скидка 1 100 → 0
+        r = self._checkout(
+            [{"type": "SERVICE", "service": self.install.id, "quantity": 1}],
+            is_urgent=True, discount_amount="1100",
+        )
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Decimal(r.data["total_price"]), Decimal("0"))
+
+        # Многострочный с ORDER-округлением и частичной скидкой
+        r = self._checkout(self._sign_items(), is_urgent=True, discount_amount="500")
+        self.assertEqual(r.status_code, 201, r.data)
+        receipt = Receipt.objects.get(pk=r.data["id"])
+        self.assertEqual(receipt.total_price, sum((i.sold_total for i in receipt.items.all()), Decimal("0")))
+
+        # Гарантия с discount_amount не падает с 400
+        r = self._checkout(
+            [{"type": "SERVICE", "service": self.install.id, "quantity": 1}],
+            is_warranty=True, warranty_reason="Переделка", discount_amount="500",
+        )
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Decimal(r.data["total_price"]), Decimal("0"))
+        self.assertEqual(Decimal(r.data["discount_amount"]), Decimal("0"))
+
+    # --- КП с discount_amount и оформление заказа из него ------------------
+    def test_quote_with_discount_amount_and_order_from_quote(self):
+        self.client.force_authenticate(self.admin)
+        qr = self.client.post("/api/sales/quotes/", {
+            "items": self._sign_items(), "discount_amount": "380",
+        }, format="json")
+        self.assertEqual(qr.status_code, 201, qr.data)
+        self.assertEqual(Decimal(qr.data["total_price"]), Decimal("5000"))
+        self.assertEqual(Decimal(qr.data["discount_amount"]), Decimal("380"))
+
+        # Слишком большая скидка в КП → 400
+        bad = self.client.post("/api/sales/quotes/", {
+            "items": [{"type": "SERVICE", "service": self.install.id, "quantity": 1}],
+            "discount_amount": "9999",
+        }, format="json")
+        self.assertEqual(bad.status_code, 400, bad.data)
+
+        # Оформляем заказ из КП — цена и скидка сохраняются
+        r = self._checkout(self._sign_items(), quote_id=qr.data["id"])
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Decimal(r.data["total_price"]), Decimal("5000"))
+        self.assertEqual(Decimal(r.data["discount_amount"]), Decimal("380"))
+        receipt = Receipt.objects.get(pk=r.data["id"])
+        self.assertEqual(sum((i.discount_amount or Decimal("0") for i in receipt.items.all()), Decimal("0")), Decimal("380"))
+
+    # --- edit-items перераспределяет и зажимает скидку до 0 ----------------
+    def test_edit_items_redistributes_and_clamps(self):
+        r = self._checkout([
+            {"type": "SERVICE", "service": self.install.id, "quantity": 2},
+            {"type": "MATERIAL", "material": self.sheet.id, "quantity": 1, "mode": "PIECE"},
+        ], discount_amount="1000")
+        self.assertEqual(r.status_code, 201, r.data)
+        rid = r.data["id"]
+        # 1 160 + 3 700 = 4 860; − 1 000 = 3 860
+        self.assertEqual(Decimal(r.data["total_price"]), Decimal("3860"))
+
+        svc_line = TransactionItem.objects.get(receipt_id=rid, service=self.install)
+        mat_line = TransactionItem.objects.get(receipt_id=rid, material=self.sheet)
+
+        # Увеличиваем услугу: 2 320 + 3 700 = 6 020; − 1 000 = 5 020
+        r = self.client.post(f"/api/sales/receipts/{rid}/edit-items/",
+                             {"items": [{"id": svc_line.id, "quantity": "4"}]}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(Decimal(r.data["total_price"]), Decimal("5020"))
+        receipt = Receipt.objects.get(pk=rid)
+        self.assertEqual(sum((i.discount_amount or Decimal("0") for i in receipt.items.all()), Decimal("0")), Decimal("1000"))
+
+        # Удаляем материал и уменьшаем услугу до 1 × 580 (< скидки 1 000) → зажимается до 0
+        r = self.client.post(f"/api/sales/receipts/{rid}/edit-items/",
+                             {"items": [
+                                 {"id": mat_line.id, "remove": True},
+                                 {"id": svc_line.id, "quantity": "1"},
+                             ]}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(Decimal(r.data["total_price"]), Decimal("0"))
+        svc_line.refresh_from_db()
+        self.assertEqual(svc_line.discount_amount, Decimal("580"))
+
+    # --- частичный возврат количества делит discount_amount пропорционально
+    def test_partial_refund_splits_discount_amount(self):
+        r = self._checkout([
+            {"type": "SERVICE", "service": self.install.id, "quantity": 4},
+        ], discount_amount="400")
+        self.assertEqual(r.status_code, 201, r.data)
+        rid = r.data["id"]
+        line = TransactionItem.objects.get(receipt_id=rid)
+        self.assertEqual(line.discount_amount, Decimal("400"))
+
+        r = self.client.post(f"/api/sales/receipts/{rid}/refund/", {
+            "quantities": [{"id": line.id, "quantity": "1"}],
+        }, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        line.refresh_from_db()
+        returned = TransactionItem.objects.get(receipt_id=rid, is_returned=True)
+        self.assertEqual(line.discount_amount, Decimal("300.00"))
+        self.assertEqual(returned.discount_amount, Decimal("100.00"))

@@ -28,6 +28,7 @@ from warehouse.stock import apply_stock_change
 from .models import Payment, Receipt, ReturnedItemLot, TransactionItem, TransactionItemLot
 from .pricing_rules import (
     LineRules,
+    allocate_discount_amount,
     allocate_order_total,
     exact_total,
     price_for,
@@ -667,6 +668,7 @@ def _line_exact(item: TransactionItem) -> Decimal:
         minimum=item.min_amount or Decimal("0"),
         urgency=item.urgency_percent or Decimal("0"),
         discount=item.discount_percent or Decimal("0"),
+        discount_amount=item.discount_amount or Decimal("0"),
     )
     amount, _applied = exact_total(item.quantity, item.catalog_price, rules)
     return amount
@@ -725,6 +727,30 @@ def apply_order_rounding(receipt: Receipt, items) -> None:
             if price != item.price_per_item:
                 item.price_per_item = price
                 item.save(update_fields=["price_per_item"])
+
+
+def apply_order_discount(receipt: Receipt, items, *, clamp: bool = False) -> None:
+    """Фиксированная скидка на заказ в сомах: раскладывается пропорционально
+    по всем живым строкам чека (`allocate_discount_amount`), меняя `price_per_item`
+    так, чтобы итог чека остался суммой строк."""
+    if receipt.is_warranty or (receipt.discount_amount or Decimal("0")) <= 0:
+        return
+    live = [i for i in items if not i.is_returned and i.catalog_price is not None]
+    pre_totals = [i.sold_total for i in live]
+    pre_total = sum(pre_totals, Decimal("0"))
+    discount = Decimal(receipt.discount_amount)
+    if not clamp and discount > pre_total:
+        raise OrderRejected(
+            f"Скидка ({_som(discount)} сом) больше суммы заказа ({_som(pre_total)} сом)."
+        )
+    shares = allocate_discount_amount(pre_totals, discount)
+    for item, pre_t, share in zip(live, pre_totals, shares):
+        item.discount_amount = share
+        new_target = pre_t - share
+        item.price_per_item = (
+            price_for_target(item.quantity, new_target) if new_target > 0 else Decimal("0")
+        )
+        item.save(update_fields=["price_per_item", "discount_amount"])
 
 
 def cut_partner(item: TransactionItem):
@@ -836,6 +862,7 @@ def apply_order_rules(receipt: Receipt, built) -> None:
     )
     apply_order_minimum(receipt, built)
     apply_order_rounding(receipt, built)
+    apply_order_discount(receipt, built, clamp=False)
 
 
 def reapply_order_rules(receipt: Receipt, *, part_targets=()) -> None:
@@ -857,6 +884,15 @@ def reapply_order_rules(receipt: Receipt, *, part_targets=()) -> None:
         receipt.items.filter(is_returned=False).order_by("id")
         .select_related("service", "material", "work_material")
     )
+    has_amount_discount = (receipt.discount_amount or Decimal("0")) > 0 and not receipt.is_warranty
+    if has_amount_discount:
+        # Сначала снимаем прежнюю долю скидки и возвращаем до-скидочную цену,
+        # иначе пересчёт минимума/округления посчитает от цены после скидки.
+        for item in live:
+            if item.catalog_price is not None and (item.discount_amount or Decimal("0")) > 0:
+                item.discount_amount = Decimal("0")
+                reprice_line(item)
+                item.save(update_fields=["price_per_item", "min_applied", "discount_amount"])
     wanted = {i.id for i in part_targets}
     refresh_part_minimum(receipt, [i for i in live if i.id in wanted], live)
     if settings.min_mode == settings.MinMode.ORDER and settings.min_line_amount > 0:
@@ -876,6 +912,8 @@ def reapply_order_rules(receipt: Receipt, *, part_targets=()) -> None:
                 if item.price_per_item != was:
                     item.save(update_fields=["price_per_item", "min_applied"])
         apply_order_rounding(receipt, live)
+    if has_amount_discount:
+        apply_order_discount(receipt, live, clamp=True)
 
 
 def reprice_line(item: TransactionItem, *, base_price=None) -> None:
@@ -896,6 +934,7 @@ def reprice_line(item: TransactionItem, *, base_price=None) -> None:
         minimum=item.min_amount or Decimal("0"),
         urgency=item.urgency_percent or Decimal("0"),
         discount=item.discount_percent or Decimal("0"),
+        discount_amount=item.discount_amount or Decimal("0"),
     )
     item.price_per_item, item.min_applied = price_for(item.quantity, item.catalog_price, rules)
 
@@ -1759,7 +1798,7 @@ def _settle_old_debts(receipt, client, cashier, payment_method, debt_ids, *, sur
 def create_sale(
     *, client, cashier, payment_method, items_data, amount_paid=None, title="",
     created_at=None, pay_full=False, use_change=False, pay_debt_ids=None,
-    is_urgent=False, urgency_percent=None, discount_percent=None,
+    is_urgent=False, urgency_percent=None, discount_percent=None, discount_amount=None,
     is_warranty=False, warranty_of=None, warranty_reason="", warranty_culprit="",
     buyer_name="", use_advance=False, pay_opening=False, quote=None,
 ) -> Receipt:
@@ -1826,6 +1865,7 @@ def create_sale(
             _order_urgency(urgency_percent) if is_urgent else Decimal("0")
         ),
         discount_percent=discount_percent or Decimal("0"),
+        discount_amount=Decimal("0") if is_warranty else (discount_amount or Decimal("0")),
         is_warranty=bool(is_warranty),
         warranty_of=warranty_of if is_warranty else None,
         warranty_reason=(warranty_reason or "").strip()[:255] if is_warranty else "",
@@ -3569,6 +3609,10 @@ def split_line_for_refund(item: TransactionItem, qty) -> TransactionItem:
         part.catalog_price = back_price          # правил не было — и у части их нет
     part.cost_total = back_cost
     part.issued_qty = max(Decimal("0"), item.issued_qty - keep)
+    if item.discount_amount:
+        back_disc = _money(item.discount_amount * share)
+        part.discount_amount = back_disc
+        item.discount_amount = item.discount_amount - back_disc
     part.save()
     TransactionItemLot.objects.bulk_create(
         TransactionItemLot(item=part, roll_id=pk, area=area, metres=metres, cost=use_cost)
@@ -3577,7 +3621,7 @@ def split_line_for_refund(item: TransactionItem, qty) -> TransactionItem:
     item.quantity = keep
     item.cost_total = (item.cost_total or Decimal("0")) - back_cost
     item.issued_qty = min(item.issued_qty, keep)
-    item.save(update_fields=["quantity", "cost_total", "issued_qty"])
+    item.save(update_fields=["quantity", "cost_total", "issued_qty", "discount_amount"])
     return part
 
 
@@ -4289,6 +4333,7 @@ def reprice_receipt(receipt: Receipt, *, user=None) -> dict:
 
 def price_cart(
     *, client, items_data, is_urgent=False, urgency_percent=None, discount_percent=None,
+    discount_amount=None,
 ) -> tuple:
     """Собрать корзину в временный чек БЕЗ склада, оплаты и кассы — только цены.
 
@@ -4304,6 +4349,7 @@ def price_cart(
         is_urgent=bool(is_urgent),
         urgency_percent=_order_urgency(urgency_percent) if is_urgent else Decimal("0"),
         discount_percent=discount_percent or Decimal("0"),
+        discount_amount=discount_amount or Decimal("0"),
     )
     built = []
     for entry in items_data:
@@ -4415,11 +4461,13 @@ def apply_quote_prices(receipt: Receipt, built, quote) -> bool:
         item.min_applied = bool(line.get("min_applied"))
         item.urgency_percent = dec(line.get("urgency_percent")) or Decimal("0")
         item.discount_percent = dec(line.get("discount_percent")) or Decimal("0")
+        item.discount_amount = dec(line.get("discount_amount")) or Decimal("0")
         item.price_is_manual = bool(line.get("price_is_manual"))
         item.client_price = bool(line.get("client_price"))
         item.save(update_fields=[
             "catalog_price", "price_per_item", "min_amount", "min_applied",
-            "urgency_percent", "discount_percent", "price_is_manual", "client_price",
+            "urgency_percent", "discount_percent", "discount_amount", "price_is_manual",
+            "client_price",
         ])
     return True
 

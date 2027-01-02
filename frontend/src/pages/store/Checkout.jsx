@@ -596,7 +596,7 @@ export default function Checkout() {
   const [clientDiscount, setClientDiscount] = useState(0);
   // Своя скидка на этот заказ — только у админа (снять или поменять). null —
   // берётся скидка клиента; складовщик её только применяет.
-  const [discountOverride, setDiscountOverride] = useState(isAdmin ? draft?.discountOverride ?? null : null);
+  const [discountAmount, setDiscountAmount] = useState(isAdmin ? draft?.discountAmount ?? null : null);
   // Ответ сервера на расчёт корзины (`/receipts/preview/`): итог по правилам,
   // предупреждения и — админу — себестоимость и маржа до оформления.
   const [preview, setPreview] = useState(null);
@@ -686,10 +686,10 @@ export default function Checkout() {
     if (empty) return clearCheckoutDraft();
     saveCheckoutDraft({
       user: uid, cart, orderTitle, client, clientId, paymentMethod, prepay, payFull, referredBy, orderDate,
-      isUrgent, discountOverride,
+      isUrgent, discountAmount,
     });
   }, [cart, orderTitle, client, clientId, paymentMethod, prepay, payFull, referredBy, orderDate, uid,
-      isUrgent, discountOverride]);
+      isUrgent, discountAmount]);
 
   useEffect(() => {
     if (draft) toast(t("checkout.draftRestored", { n: draft.cart.length }));
@@ -939,10 +939,9 @@ export default function Checkout() {
   // Правила прайса заказа для предпросмотра: тот же порядок, что на сервере.
   const urgencyPct = Number(pricingRules.urgency_percent) || 0;
   const urgentOn = isUrgent && urgencyPct > 0;
-  const overrideOn = isAdmin && discountOverride !== null && discountOverride !== "";
-  const discountPct = overrideOn
-    ? Math.min(100, Math.max(0, Number(discountOverride) || 0))
-    : clientDiscount;
+  const discountAmtOn = isAdmin && discountAmount !== null && discountAmount !== "";
+  const discountAmt = discountAmtOn ? Math.max(0, Number(discountAmount) || 0) : 0;
+  const discountPct = discountAmtOn ? 0 : clientDiscount;
   const rules = useMemo(() => {
     const globalMin = Number(pricingRules.min_line_amount) || 0;
     const svcMin = new Map(services.map((sv) => [sv.id, sv.min_line_amount]));
@@ -957,7 +956,10 @@ export default function Checkout() {
   }, [pricingRules, services, urgentOn, urgencyPct, discountPct]);
   // По каталогу (до правил) и по правилам — «каталог → итог» в корзине.
   const localCatalogTotal = useMemo(() => cart.reduce((s, l) => s + lineTotal(l), 0), [cart]);
-  const localTotal = useMemo(() => cart.reduce((s, l) => s + ruledTotal(l, rules), 0), [cart, rules]);
+  const localPreDiscount = useMemo(() => cart.reduce((s, l) => s + ruledTotal(l, rules), 0), [cart, rules]);
+  const localTotal = discountAmtOn
+    ? Math.max(0, Math.ceil(localPreDiscount - discountAmt - 1e-6))
+    : localPreDiscount;
   // Итог считает СЕРВЕР: режим минимума («деталь» / «заказ»), округление «итог
   // заказа одной формулой», матрица ставок и коэффициент толщины живут там, а
   // не в кассе. Пока ответ не пришёл (или корзина изменилась) — своя прикидка.
@@ -965,7 +967,7 @@ export default function Checkout() {
     if (!cart.length) return null;
     const body = { payment_method: "CASH", pay_full: true, items: cartToItems(cart, isAdmin) };
     if (urgentOn) body.is_urgent = true;
-    if (overrideOn) body.discount_percent = discountPct;
+    if (discountAmtOn) body.discount_amount = discountAmt;
     if (clientId) body.client_id = clientId;
     // Телефон набран без выбора из подсказки (Q-4): заказ ляжет на того, чей
     // это номер, — пусть и предпросмотр считает его скидку и договорные цены.
@@ -980,7 +982,7 @@ export default function Checkout() {
       if (warranty.orderId) body.warranty_of = warranty.orderId;
     }
     return body;
-  }, [cart, isAdmin, urgentOn, overrideOn, discountPct, clientId, client.type, client.full_name, client.company_name, client.phone, quoteId, warranty.on, warranty.reason, warranty.orderId]);
+  }, [cart, isAdmin, urgentOn, discountAmtOn, discountAmt, clientId, client.type, client.full_name, client.company_name, client.phone, quoteId, warranty.on, warranty.reason, warranty.orderId]);
   const previewKey = previewBody ? JSON.stringify(previewBody) : "";
   const fresh = !!preview && preview.key === previewKey;
   const catalogTotal = fresh ? Number(preview.data.catalog_total) : localCatalogTotal;
@@ -1583,7 +1585,7 @@ export default function Checkout() {
     setClientId(c.id);
     setClient({ type: c.type, full_name: c.full_name || "", company_name: c.company_name || "", phone: c.phone });
     // Другой клиент — другая скидка: своя скидка админа на прошлого не переносится.
-    if (c.id !== clientId) setDiscountOverride(null);
+    if (c.id !== clientId) setDiscountAmount(null);
     setMatches([]);
     setMatchIdx(-1);
     setFieldErr((e) => ({ ...e, name: undefined, phone: undefined }));
@@ -1628,7 +1630,7 @@ export default function Checkout() {
         if (nm.trim()) body.client_name = nm.trim();
       }
       if (urgentOn) body.is_urgent = true;
-      if (overrideOn) body.discount_percent = discountPct;
+      if (discountAmtOn) body.discount_amount = discountAmt;
       const { data } = await api.post("/sales/quotes/", body);
       toast(t("checkout2.quoteSaved", { n: data.number }));
       setQuotePrint(data);
@@ -1652,6 +1654,7 @@ export default function Checkout() {
     setQuoteId(q.id);
     // Срочность КП переносится в заказ (сервер возьмёт её из КП, пока оно в срок).
     setIsUrgent(!!q.is_urgent);
+    setDiscountAmount(isAdmin && Number(q.discount_amount) > 0 ? String(+Number(q.discount_amount)) : null);
     if (q.title) setOrderTitle(q.title);
     if (q.client) {
       setClientId(q.client);
@@ -1693,7 +1696,7 @@ export default function Checkout() {
     setUseChange(true);
     setPayDebt(false);
     setIsUrgent(false);
-    setDiscountOverride(null);
+    setDiscountAmount(null);
     setBuyerName("");
     setWarranty(NO_WARRANTY);
     setQuoteId(null);
@@ -1769,7 +1772,7 @@ export default function Checkout() {
     // только админ, поменявший её на этот заказ, — иначе сервер сам возьмёт
     // скидку из карточки клиента.
     if (urgentOn) payload.is_urgent = true;
-    if (overrideOn) payload.discount_percent = discountPct;
+    if (discountAmtOn) payload.discount_amount = discountAmt;
     // Дату шлём, только когда она не сегодняшняя: у складовщика этого поля нет,
     // и лишний параметр упёрся бы в проверку прав на пустом месте.
     if (isAdmin && orderDate && orderDate !== todayStr()) payload.order_date = orderDate;
@@ -1850,7 +1853,7 @@ export default function Checkout() {
       setOrderTitle("");
       setMatches([]);
       setIsUrgent(false);
-      setDiscountOverride(null);
+      setDiscountAmount(null);
       setClientDiscount(0);
       setBuyerName("");
       setWarranty(NO_WARRANTY);
@@ -2535,10 +2538,10 @@ export default function Checkout() {
                   type="number"
                   inputMode="decimal"
                   min="0"
-                  max="100"
-                  value={discountOverride ?? ""}
-                  placeholder={String(clientDiscount)}
-                  onChange={(e) => setDiscountOverride(e.target.value === "" ? null : e.target.value)}
+                  step="1"
+                  value={discountAmount ?? ""}
+                  placeholder="0"
+                  onChange={(e) => setDiscountAmount(e.target.value === "" ? null : e.target.value)}
                 />
               </Field>
             ) : (
@@ -2619,7 +2622,11 @@ export default function Checkout() {
                   ? rulesLabel(preview.data, t)
                   : [
                       urgentOn ? t("checkout.rulesUrgency", { n: formatNumber(urgencyPct, { max: 2 }) }) : null,
-                      discountPct > 0 ? t("checkout.rulesDiscount", { n: formatNumber(discountPct, { max: 2 }) }) : null,
+                      discountAmtOn && discountAmt > 0
+                        ? t("checkout.rulesDiscountAmount", { n: formatNumber(discountAmt, { max: 2 }) })
+                        : discountPct > 0
+                        ? t("checkout.rulesDiscount", { n: formatNumber(discountPct, { max: 2 }) })
+                        : null,
                       minHit ? t("checkout.rulesMinimum") : null,
                     ]
                       .filter(Boolean)

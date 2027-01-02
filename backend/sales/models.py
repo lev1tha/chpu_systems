@@ -161,6 +161,9 @@ class Receipt(models.Model):
     discount_percent = models.DecimalField(
         _("скидка, %"), max_digits=5, decimal_places=2, default=Decimal("0"),
     )
+    discount_amount = models.DecimalField(
+        _("скидка, сом"), max_digits=14, decimal_places=2, default=Decimal("0"),
+    )
     # ГАРАНТИЯ / ПЕРЕДЕЛКА (2026-10-10, G2-N3): заказ за счёт цеха, не продажа.
     # Цена строк 0, выручки нет, а материал списывается как обычно — и эта
     # себестоимость видна отдельно и в марже исходного заказа
@@ -512,6 +515,9 @@ class TransactionItem(models.Model):
     discount_percent = models.DecimalField(
         _("скидка, %"), max_digits=5, decimal_places=2, null=True, blank=True,
     )
+    discount_amount = models.DecimalField(
+        _("скидка, сом"), max_digits=14, decimal_places=2, null=True, blank=True,
+    )
 
     class Meta:
         verbose_name = _("позиция чека")
@@ -808,6 +814,9 @@ class Quote(models.Model):
     )
     discount_percent = models.DecimalField(
         max_digits=5, decimal_places=2, default=Decimal("0"),
+    )
+    discount_amount = models.DecimalField(
+        _("скидка, сом"), max_digits=14, decimal_places=2, default=Decimal("0"),
     )
     receipt = models.ForeignKey(
         Receipt, on_delete=models.SET_NULL, null=True, blank=True,

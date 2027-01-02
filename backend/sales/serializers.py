@@ -138,6 +138,7 @@ class TransactionItemSerializer(serializers.ModelSerializer):
             "min_applied",
             "urgency_percent",
             "discount_percent",
+            "discount_amount",
         ]
 
     def get_cost_total(self, obj):
@@ -279,6 +280,7 @@ class ReceiptSerializer(serializers.ModelSerializer):
             "is_urgent",
             "urgency_percent",
             "discount_percent",
+            "discount_amount",
             "catalog_total",
             "is_warranty",
             "warranty_of",
@@ -880,6 +882,10 @@ class SaleCreateSerializer(serializers.Serializer):
         max_digits=5, decimal_places=2, min_value=Decimal("0"), max_value=Decimal("100"),
         required=False, allow_null=True,
     )
+    discount_amount = serializers.DecimalField(
+        max_digits=14, decimal_places=2, min_value=Decimal("0"),
+        required=False, allow_null=True,
+    )
     # Имя покупателя для заказа В ДОЛГ без карточки клиента: долг без имени
     # взыскать не с кого (CLI-03).
     buyer_name = serializers.CharField(required=False, allow_blank=True, max_length=255)
@@ -911,6 +917,10 @@ class SaleCreateSerializer(serializers.Serializer):
         return super().to_internal_value(data)
 
     def validate(self, attrs):
+        if attrs.get("discount_percent") is not None and attrs.get("discount_amount") is not None:
+            raise serializers.ValidationError(
+                {"discount_amount": "Укажите скидку либо в процентах, либо суммой — не оба поля сразу."}
+            )
         if attrs.get("is_warranty"):
             if not (attrs.get("warranty_reason") or "").strip():
                 raise serializers.ValidationError(

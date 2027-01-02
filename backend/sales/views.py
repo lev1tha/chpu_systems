@@ -264,6 +264,15 @@ def _order_pricing(data, client, user):
                 "услугах» или оформите заказ без «Срочно».",
                 status.HTTP_400_BAD_REQUEST,
             )
+    asked_amount = data.get("discount_amount")
+    if asked_amount is not None:
+        if not user.is_admin_role:
+            return None, (
+                "Скидку на заказ задаёт только администратор. Складовщик применяет "
+                "скидку из карточки клиента.",
+                status.HTTP_403_FORBIDDEN,
+            )
+        return (urgent, urgency, Decimal("0"), asked_amount), None
     configured = client.discount_percent if client is not None else Decimal("0")
     asked = data.get("discount_percent")
     discount = configured if asked is None else asked
@@ -273,7 +282,7 @@ def _order_pricing(data, client, user):
             "скидку из карточки клиента.",
             status.HTTP_403_FORBIDDEN,
         )
-    return (urgent, urgency, discount), None
+    return (urgent, urgency, discount, Decimal("0")), None
 
 
 def _rate_open_to_staff(item) -> bool:
@@ -985,14 +994,15 @@ class ReceiptViewSet(viewsets.ModelViewSet):
             except QuoteRefused as e:
                 return Response({"detail": str(e)}, status=e.status)
         if quote is not None and quote_in_term(quote):
-            is_urgent, urgency_percent, discount_percent = (
+            is_urgent, urgency_percent, discount_percent, discount_amount = (
                 quote.is_urgent, quote.urgency_percent, quote.discount_percent,
+                quote.discount_amount,
             )
         else:
             pricing, refused = _order_pricing(data, client, request.user)
             if refused:
                 return Response({"detail": refused[0]}, status=refused[1])
-            is_urgent, urgency_percent, discount_percent = pricing
+            is_urgent, urgency_percent, discount_percent, discount_amount = pricing
 
         # Заказ задним числом оформляет только админ: дата заказа — опорная для
         # выручки, прибыли по дням и складского листа, то есть правит деньги уже
@@ -1071,6 +1081,7 @@ class ReceiptViewSet(viewsets.ModelViewSet):
                     is_urgent=is_urgent,
                     urgency_percent=urgency_percent,
                     discount_percent=discount_percent,
+                    discount_amount=discount_amount,
                     is_warranty=bool(data.get("is_warranty")),
                     warranty_of=data.get("warranty_of"),
                     warranty_reason=data.get("warranty_reason", ""),

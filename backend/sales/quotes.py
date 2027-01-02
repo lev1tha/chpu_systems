@@ -31,7 +31,12 @@ from audit.models import AuditLog
 from clients.models import Client
 
 from .models import Quote
-from .sale_service import contract_prices_for, drop_unchanged_prices, price_cart
+from .sale_service import (
+    OrderRejected,
+    contract_prices_for,
+    drop_unchanged_prices,
+    price_cart,
+)
 from .serializers import SaleItemInputSerializer, TransactionItemSerializer
 from .views import _order_pricing, _price_override_forbidden
 
@@ -53,6 +58,7 @@ class QuoteSerializer(serializers.ModelSerializer):
             "id", "number", "client", "client_name", "client_label", "title", "note",
             "created_by", "created_by_name", "created_at", "valid_until", "is_expired",
             "status", "total_price", "is_urgent", "urgency_percent", "discount_percent",
+            "discount_amount",
             "receipt", "receipt_number", "cart", "items",
         ]
         read_only_fields = fields
@@ -79,7 +85,18 @@ class QuoteCreateSerializer(serializers.Serializer):
         max_digits=5, decimal_places=2, min_value=Decimal("0"), max_value=Decimal("100"),
         required=False, allow_null=True,
     )
+    discount_amount = serializers.DecimalField(
+        max_digits=14, decimal_places=2, min_value=Decimal("0"),
+        required=False, allow_null=True,
+    )
     items = SaleItemInputSerializer(many=True)
+
+    def validate(self, attrs):
+        if attrs.get("discount_percent") is not None and attrs.get("discount_amount") is not None:
+            raise serializers.ValidationError(
+                {"discount_amount": "Укажите скидку либо в процентах, либо суммой — не оба поля сразу."}
+            )
+        return attrs
 
     def validate_items(self, value):
         if not value:
@@ -149,16 +166,20 @@ class QuoteViewSet(viewsets.ReadOnlyModelViewSet):
         pricing, refused = _order_pricing(data, client, request.user)
         if refused:
             return Response({"detail": refused[0]}, status=refused[1])
-        is_urgent, urgency_percent, discount_percent = pricing
+        is_urgent, urgency_percent, discount_percent, discount_amount = pricing
 
-        with transaction.atomic():
-            receipt, built = price_cart(
-                client=client, items_data=data["items"], is_urgent=is_urgent,
-                urgency_percent=urgency_percent, discount_percent=discount_percent,
-            )
-            lines = _snapshot(built)
-            total = receipt.total_price
-            transaction.set_rollback(True)  # временный чек КП не оставляет следа
+        try:
+            with transaction.atomic():
+                receipt, built = price_cart(
+                    client=client, items_data=data["items"], is_urgent=is_urgent,
+                    urgency_percent=urgency_percent, discount_percent=discount_percent,
+                    discount_amount=discount_amount,
+                )
+                lines = _snapshot(built)
+                total = receipt.total_price
+                transaction.set_rollback(True)  # временный чек КП не оставляет следа
+        except OrderRejected as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
         days = data.get("valid_days") or DEFAULT_VALID_DAYS
         quote = Quote.objects.create(
@@ -174,6 +195,7 @@ class QuoteViewSet(viewsets.ReadOnlyModelViewSet):
             is_urgent=is_urgent,
             urgency_percent=urgency_percent,
             discount_percent=discount_percent,
+            discount_amount=discount_amount,
         )
         AuditLog.record(request.user, f"Создано КП №{quote.number} на {quote.total_price} сом")
         return Response(

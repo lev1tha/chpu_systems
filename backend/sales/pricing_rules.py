@@ -42,10 +42,16 @@ class LineRules:
     minimum: Decimal = ZERO
     urgency: Decimal = ZERO
     discount: Decimal = ZERO
+    discount_amount: Decimal = ZERO
 
     @property
     def is_noop(self) -> bool:
-        return self.minimum <= 0 and self.urgency == 0 and self.discount == 0
+        return (
+            self.minimum <= 0
+            and self.urgency == 0
+            and self.discount == 0
+            and self.discount_amount == 0
+        )
 
 
 @dataclass(frozen=True)
@@ -69,6 +75,8 @@ def exact_total(qty: Decimal, base_price: Decimal, rules: LineRules) -> tuple[De
         applied = True
     amount = amount * (HUNDRED + rules.urgency) / HUNDRED
     amount = amount * (HUNDRED - rules.discount) / HUNDRED
+    if rules.discount_amount > 0:
+        amount = max(amount - rules.discount_amount, ZERO)
     return amount, applied
 
 
@@ -138,6 +146,39 @@ def allocate_order_total(exacts: list[Decimal]) -> list[Decimal]:
     return shares
 
 
+def allocate_discount_amount(totals: list[Decimal], discount: Decimal) -> list[Decimal]:
+    """Разложить фиксированную скидку заказа (в сомах) пропорционально по строкам.
+
+    Метод наибольших остатков (Hamilton): каждая строка получает долю в целых
+    сомах (не больше своей суммы), а сумма долей равна фактической скидке заказа
+    `pre_total - ceil(pre_total - min(discount, pre_total))`.
+    """
+    if not totals or discount <= 0:
+        return [ZERO] * len(totals)
+    caps = [max(Decimal(t), ZERO) for t in totals]
+    pre_total = sum(caps, ZERO)
+    if pre_total <= 0:
+        return [ZERO] * len(totals)
+    effective = min(Decimal(discount), pre_total)
+    target_order = _ceil_s(pre_total - effective)
+    to_distribute = pre_total - target_order
+    if to_distribute <= 0:
+        return [ZERO] * len(totals)
+    exacts = [to_distribute * cap / pre_total for cap in caps]
+    floors = [min(e.quantize(SOM, rounding=ROUND_FLOOR), cap) for e, cap in zip(exacts, caps)]
+    shares = list(floors)
+    rem = int(to_distribute - sum(floors, ZERO))
+    if rem > 0:
+        order = sorted(
+            (i for i in range(len(totals)) if shares[i] < caps[i]),
+            key=lambda i: (exacts[i] - floors[i], caps[i], i),
+            reverse=True,
+        )
+        for i in order[:rem]:
+            shares[i] += SOM
+    return shares
+
+
 def breakdown(item) -> Breakdown | None:
     """Раскладка проданной строки: каталог, + минимум, + срочность, − скидка.
 
@@ -154,7 +195,7 @@ def breakdown(item) -> Breakdown | None:
     urgency_pct = item.urgency_percent or ZERO
     discount_pct = item.discount_percent or ZERO
     urgency = after_min * urgency_pct / HUNDRED
-    discount = (after_min + urgency) * discount_pct / HUNDRED
+    discount = (after_min + urgency) * discount_pct / HUNDRED + (item.discount_amount or ZERO)
     q = lambda v: Decimal(v).quantize(CENT)  # noqa: E731
     return Breakdown(
         catalog=q(catalog), minimum=q(after_min - catalog), urgency=q(urgency), discount=q(discount),
@@ -177,7 +218,7 @@ def rules_summary(d_from=None, d_to=None) -> dict:
         LINE_SOLD_ON, d_from, d_to,
     ).only(
         "quantity", "price_per_item", "catalog_price", "min_amount", "min_applied",
-        "urgency_percent", "discount_percent", "receipt_id",
+        "urgency_percent", "discount_percent", "discount_amount", "receipt_id",
     )
     totals = {"minimum": ZERO, "urgency": ZERO, "discount": ZERO}
     receipts = {"minimum": set(), "urgency": set(), "discount": set()}

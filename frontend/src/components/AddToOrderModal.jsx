@@ -657,9 +657,9 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
           <div className="crow"><span className="k">{t("checkout.submit")}</span><strong style={{ fontSize: 18 }}>+{formatMoney(preview)}</strong></div>
           {/* Дозаказ считается по правилам заказа (срочность, скидка) — сумма
               выше по каталогу, точную посчитает сервер. */}
-          {receipt && rulesLabel(receipt, t) && (
+          {receipt && rulesLabel({ ...receipt, discount_amount: 0 }, t) && (
             <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
-              {t("checkout.addRulesNote", { rules: rulesLabel(receipt, t) })}
+              {t("checkout.addRulesNote", { rules: rulesLabel({ ...receipt, discount_amount: 0 }, t) })}
             </p>
           )}
         </div>

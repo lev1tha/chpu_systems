@@ -133,7 +133,7 @@ export default function HeadlineTiles({ headline }) {
         />
       </div>
 
-      <div className="card why-card" style={{ marginBottom: 12 }}>
+      <div className="card why-card" style={{ marginBottom: 14 }}>
         <h3 style={{ marginBottom: 4 }}>
           {t("overview.whyTitle")}
           <Hint text={t("terms.bridge")} />

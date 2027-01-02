@@ -323,7 +323,7 @@ export default function Dashboard() {
 
       <HeadlineTiles headline={data.headline} />
 
-      <div className="stat-grid" style={{ marginTop: 12 }}>
+      <div className="stat-grid" style={{ marginTop: 14 }}>
         {/* Склад — на конец выбранного периода. Раньше плитка держала
             сегодняшнюю цифру в любом месяце, и в августе, где ни одной
             продажи, стояло больше миллиона. */}
@@ -371,7 +371,7 @@ export default function Dashboard() {
           нам достался. Поэтому материал показан формулой, а не плиткой. */}
       {data.breakdown && (
         <>
-          <div className="stat-grid">
+          <div className="stat-grid" style={{ marginTop: 14 }}>
             {/* Прибыль до расходов — работа плюс заработок на материале.
                 Выручка наверху осталась выручкой (клиенты правда заплатили
                 5 525), но читалась как заработок; здесь видно, сколько из неё
@@ -400,7 +400,7 @@ export default function Dashboard() {
             />
           </div>
 
-          <div className="card" style={{ marginTop: 12 }}>
+          <div className="card" style={{ marginTop: 14 }}>
             <h3>{t("dashboard.materialProfitTitle")}</h3>
             <div className="crow">
               <span className="k">{t("dashboard.materialRevenue")}</span>
@@ -420,7 +420,7 @@ export default function Dashboard() {
 
       {fin && (
         <>
-          <div className="stat-grid">
+          <div className="stat-grid" style={{ marginTop: 14 }}>
             <Stat
               label={t("finance.clientDebt")}
               value={som(fin.client_debt)}
@@ -610,7 +610,7 @@ export default function Dashboard() {
 
       {/* Материалы на исходе */}
       {data.low_stock_items?.length > 0 && (
-        <div className="card" style={{ marginTop: 16 }}>
+        <div className="card" style={{ marginTop: 14 }}>
           <h3>{t("dashboard.lowStockTitle")}</h3>
           <div className="table-scroll">
           <table className="table plain-table">
@@ -647,7 +647,7 @@ export default function Dashboard() {
       )}
 
       {/* Who buys how much material */}
-      <div className="card" style={{ marginTop: 16 }}>
+      <div className="card" style={{ marginTop: 14 }}>
         <h3>{t("dashboard.clientMaterials")}</h3>
         {clientBuys.length ? (
           <div className="table-scroll">

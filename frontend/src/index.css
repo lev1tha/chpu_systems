@@ -2480,7 +2480,7 @@ button.stat[aria-pressed="true"] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 14px;
-  margin-top: 18px;
+  margin-top: 14px;
 }
 
 .donut-wrap {
@@ -2867,8 +2867,8 @@ button.ghost.kind-row > span:last-child {
 .head-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin: 12px 0;
+  gap: 14px;
+  margin: 14px 0;
 }
 @media (max-width: 1100px) {
   .head-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -3773,6 +3773,24 @@ button.stat { border: 2px solid transparent; }
 button.stat:hover { background: var(--surface); border-color: color-mix(in srgb, var(--ink) 18%, transparent); }
 button.stat[aria-pressed="true"] { border-color: var(--primary); background: var(--surface); }
 .stat-grid { gap: 14px; }
+/* Единый вертикальный ритм между соседними блоками на странице: карточки и
+   сетки плиток без внешней рамки не должны стыковаться вплотную. */
+.content > .stat-grid + .stat-grid,
+.content > .stat-grid + .card,
+.content > .card + .stat-grid,
+.content > .card + .card,
+.content > .chart-row + .stat-grid,
+.content > .chart-row + .card,
+.content > .head-grid + .card,
+.content > .head-grid + .stat-grid,
+.content > .stat-grid + .table-wrap,
+.content > .card + .table-wrap,
+.content > .table-wrap + .card,
+.content > .table-wrap + .stat-grid,
+.stat-grid + .stat-grid {
+  margin-top: 14px;
+}
+.card .stat { background: var(--canvas); }
 .badge { font-weight: 500; border-color: transparent; }
 
 /* Вкладки: выбранная — графитовая плашка */

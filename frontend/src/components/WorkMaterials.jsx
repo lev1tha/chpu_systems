@@ -226,7 +226,7 @@ export default function WorkMaterials({ report, matReport, matTotals }) {
         </div>
       )}
 
-      <div className="card" style={{ marginTop: 16 }}>
+      <div className="card" style={{ marginTop: 14 }}>
         <h3>{t("finance.cuttingTitle")}</h3>
         <div className="stat-grid">
           {/* ГЛАВНАЯ величина — квадратные метры, а не сумма: вопрос «сколько
@@ -277,7 +277,7 @@ export default function WorkMaterials({ report, matReport, matTotals }) {
             без исполнителя — по тому, кто оформил заказ. Так и подписано. */}
         {(report.cutting?.by_user || []).length > 0 && (
           <>
-            <h4 style={{ margin: "18px 0 2px" }}>{t("finance.cuttingByUser")}</h4>
+            <h4 style={{ margin: "18px 0 10px" }}>{t("finance.cuttingByUser")}</h4>
             <div className="stat-grid">
               {report.cutting.by_user.map((u) => (
                 <Stat
@@ -303,7 +303,7 @@ export default function WorkMaterials({ report, matReport, matTotals }) {
         <ServiceMargin services={report.services} />
       </div>
 
-      <details className="card" style={{ marginTop: 16 }}>
+      <details className="card" style={{ marginTop: 14 }}>
         <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--accent-ink)" }}>
           {t("finance.materialReportTitle")}
         </summary>

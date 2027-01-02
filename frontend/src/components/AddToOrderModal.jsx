@@ -32,9 +32,6 @@ const EMPTY_CFG = {
   // уходит на сервер ЯВНО: без него сервер раньше подставлял «кв.м», и
   // «дозаказать 1 лист» превращалось в 1 кв.м по цене за квадрат.
   saleMode: "PIECE",
-  // Рулон: метрами на всю ширину (METER) или по кв.м изделия (SQM, CALC-10) —
-  // второй способ есть, только если у рулона задана цена за кв.м.
-  rollMode: "METER",
   // Материал клиента (только резка) и комментарий к работе — что резали или
   // гравировали. У такой строки своего материала нет, и без комментария её
   // потом не узнать.
@@ -84,19 +81,13 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
   const matRoll = !!mat?.sells_by_metre;
   const matSheet = !!mat && !!mat.is_roll_material && !matRoll;
   const matPiecePrice = Number(mat?.piece_price || 0);
-  // Рулон с ценой за кв.м изделия (CALC-10) продаётся ещё и по площади
-  // изделия: ширина × длина × цена за кв.м, со склада — вся ширина × длина.
-  const matRollArea = matRoll && Number(mat?.price_per_sqm) > 0;
-  // Продажа листом возможна только при цене за лист — иначе только площадь.
+  // Рулон всегда продаётся в погонных метрах.
   const matMode = matSheet
     ? (cfg.saleMode === "PIECE" && matPiecePrice > 0 ? "PIECE" : "SQM")
     : matRoll
-    ? (matRollArea && cfg.rollMode === "SQM" ? "ROLL_SQM" : "METER")
+    ? "METER"
     : null;
-  const matArea = matMode === "SQM" || matMode === "ROLL_SQM" ? areaOf(cfg.width, cfg.length) || 0 : 0;
-  const matRollPrice = matMode === "ROLL_SQM" ? Number(mat.price_per_sqm) : 0;
-  const matRollTooWide =
-    matMode === "ROLL_SQM" && Number(mat.roll_width) > 0 && Number(cfg.width) > Number(mat.roll_width);
+  const matArea = matMode === "SQM" ? areaOf(cfg.width, cfg.length) || 0 : 0;
   const matAreaPrice = mat ? Number(mat.sqm_price ?? mat.price_per_sqm ?? mat.price_per_unit ?? 0) : 0;
   const matQty = Number(cfg.qty) || 0;
   const matWholesale =
@@ -154,7 +145,6 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
     // листового, за единицу у штучного. Раньше здесь всегда стояла цена за
     // единицу — у листа она нулевая, и окно молчало о сумме.
     if (matMode === "METER") preview = ceilSom(Number(mat.price_per_pm || 0) * Number(cfg.length || 0));
-    else if (matMode === "ROLL_SQM") preview = ceilSom(matRollPrice * matArea);
     else if (matMode === "PIECE") preview = ceilSom(matPieceUnit * matQty);
     else if (matMode === "SQM") preview = ceilSom(matAreaPrice * matArea);
     else preview = ceilSom(Number(sel.obj.price_per_unit) * matQty);
@@ -181,8 +171,6 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
       const it = { type: "MATERIAL", material: sel.obj.id };
       // Режим — явно, как шлёт касса: сервер его не подставляет.
       if (matMode === "METER") return { ...it, quantity: Number(cfg.length), mode: "METER" };
-      // Рулон по кв.м изделия: размеры изделия, площадь считает сервер.
-      if (matMode === "ROLL_SQM") return { ...it, mode: "SQM", width: Number(cfg.width), length: Number(cfg.length) };
       if (matMode === "PIECE") return { ...it, quantity: matQty, mode: "PIECE" };
       if (matMode === "SQM") return { ...it, quantity: matArea, mode: "SQM" };
       return { ...it, quantity: matQty };
@@ -236,7 +224,6 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
   const matPriceMissing =
     sel?.type === "material" &&
     (matMode === "METER" ? !(Number(mat.price_per_pm) > 0)
-      : matMode === "ROLL_SQM" ? !(matRollPrice > 0)
       : matMode === "PIECE" ? !(matPieceUnit > 0)
       : matMode === "SQM" ? !(matAreaPrice > 0)
       : !(Number(sel.obj.price_per_unit) > 0));
@@ -246,8 +233,6 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
       ? !matPriceMissing &&
         (matMode === "METER"
           ? Number(cfg.length) > 0
-          : matMode === "ROLL_SQM"
-          ? matArea > 0 && !matRollTooWide
           : matMode === "SQM"
           ? matArea > 0
           : matQty > 0)
@@ -435,6 +420,7 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
           </Field>
           )}
           {!ownCut && (
+          <>
           <div className="row">
             <Field className="grow" label={t("supply.width")}>
               <input type="number" step="0.001" value={cfg.width} onChange={(e) => setCfg({ ...cfg, width: e.target.value })} />
@@ -443,6 +429,13 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
               <input type="number" step="0.001" value={cfg.length} onChange={(e) => setCfg({ ...cfg, length: e.target.value })} />
             </Field>
           </div>
+          {partsArea(cfg.width, cfg.length) > 0 && (
+            <p className="muted" style={{ fontSize: 13, margin: "-6px 0 10px" }}>
+              {t("supply.area")}: <strong>{partsArea(cfg.width, cfg.length)} {t("unit.SQM")}</strong>
+              {parts > 1 ? ` (${cfg.width} × ${cfg.length} × ${parts})` : ""}
+            </p>
+          )}
+          </>
           )}
           {ownCut && (
             <div className="field">
@@ -542,62 +535,21 @@ export default function AddToOrderModal({ receiptId, receipt = null, onClose, on
           )}
         </>
       )}
-      {sel?.type === "material" && matPriceMissing && matMode !== "METER" && matMode !== "ROLL_SQM" && (
+      {sel?.type === "material" && matPriceMissing && matMode !== "METER" && (
         <p style={{ color: "var(--danger-ink)", fontSize: 12, margin: "0 0 8px" }}>{t("checkout.priceMissing")}</p>
       )}
 
-      {/* Рулон: ширина надписью, режем поперёк на всю. Метрами — одно поле,
-          длина; по кв.м изделия (CALC-10) — ширина и длина изделия. */}
+      {/* Рулон: ширина надписью, продаём только в погонных метрах. */}
       {matRoll && (
         <>
           <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
             {t("checkout.rollWidthFixed", { width: mat.roll_width })}
           </p>
-          {matRollArea && (
-            <div className="tabs" style={{ marginTop: 0 }} role="group" aria-label={t("rollArea.modeLabel")}>
-              {["METER", "SQM"].map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={(cfg.rollMode || "METER") === mode ? "active" : ""}
-                  aria-pressed={(cfg.rollMode || "METER") === mode}
-                  onClick={() => setCfg({ ...cfg, rollMode: mode })}
-                >
-                  {t(mode === "SQM" ? "rollArea.modeSqm" : "rollArea.modeMetre")}
-                </button>
-              ))}
-            </div>
-          )}
-          {matMode === "ROLL_SQM" ? (
-            <>
-              <div className="row">
-                <Field className="grow" label={<>{t("rollArea.width")} *</>}>
-                  <input type="number" step="0.001" value={cfg.width} onChange={(e) => setCfg({ ...cfg, width: e.target.value })} autoFocus />
-                </Field>
-                <Field className="grow" label={<>{t("checkout.rollLength")} *</>}>
-                  <input type="number" step="0.001" value={cfg.length} onChange={(e) => setCfg({ ...cfg, length: e.target.value })} />
-                </Field>
-              </div>
-              {matArea > 0 && (
-                <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
-                  {`${matArea} ${t("unit.SQM")} × ${matRollPrice}`}
-                </p>
-              )}
-              {matRollTooWide && (
-                <p style={{ color: "var(--danger-ink)", fontSize: 13, margin: "0 0 8px" }}>
-                  {t("checkout.usedWidthTooWide", { width: mat.roll_width })}
-                </p>
-              )}
-            </>
-          ) : (
-            <>
-              <Field label={t("checkout.rollLength")}>
-                <input type="number" step="any" value={cfg.length} onChange={(e) => setCfg({ ...cfg, length: e.target.value })} autoFocus />
-              </Field>
-              {!(Number(mat.price_per_pm) > 0) && (
-                <p style={{ color: "var(--danger-ink)", fontSize: 13, margin: "0 0 8px" }}>{t("checkout.rollNoPrice")}</p>
-              )}
-            </>
+          <Field label={t("checkout.rollLength")}>
+            <input type="number" step="any" value={cfg.length} onChange={(e) => setCfg({ ...cfg, length: e.target.value })} autoFocus />
+          </Field>
+          {!(Number(mat.price_per_pm) > 0) && (
+            <p style={{ color: "var(--danger-ink)", fontSize: 13, margin: "0 0 8px" }}>{t("checkout.rollNoPrice")}</p>
           )}
         </>
       )}

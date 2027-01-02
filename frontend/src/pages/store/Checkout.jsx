@@ -156,10 +156,10 @@ const todayStr = () => new Date().toLocaleDateString("sv-SE");
 //   PIECE — лист/рулон целиком по цене за штуку.
 // Режим «одна сторона» (длина реза = «Длина» куска) убран по просьбе
 // заказчика (D-261): клиенты ему удивлялись, а метры всё равно вписывают.
-const MODES = ["CURVE", "SQM", "PIECE"];
+const MODES = ["CURVE", "PIECE"];
 // Режимы, где материал считается по площади куска (нужны ширина и длина).
-const AREA_MODES = ["CURVE", "SQM"];
-// Режимы с работой реза.
+const AREA_MODES = ["CURVE"];
+// Режимы с работой реза (если заполнена длина кривой).
 const CUT_MODES = ["CURVE"];
 
 // Длина реза в погонных метрах — её вписывает мастер.
@@ -1464,29 +1464,16 @@ export default function Checkout() {
       if (m.sells_by_metre) {
         const len = Number(cut.length);
         if (!len) return;
-        if (cutRollByArea) {
-          // Рулон по кв.м изделия (CALC-10): в корзину — размеры изделия.
-          if (!(cutRollProdArea > 0)) return;
-          setCart((prev) => [...prev, {
-            key: `MR${m.id}-${prev.length}`, kind: "material-roll-area",
-            id: m.id, name: m.name,
-            price: cutRollSqmRate, priceEdited: !!cut.sqmPriceEdited,
-            width: Number(cut.usedWidth), length: len, area: cutRollProdArea, qty: 1,
-            rollId: cutRollPicked ? cutRollPicked.id : null,
-            rollName: cutRollPicked ? (cutRollPicked.code || `№${cutRollPicked.id}`) : "",
-          }]);
-        } else {
-          setCart((prev) => [...prev, {
-            key: `MM${m.id}-${prev.length}`, kind: "material-metre",
-            id: m.id, name: m.name,
-            price: Number(cut.matPrice ?? m.price_per_pm) || 0,
-            priceEdited: !!cut.priceEdited,
-            length: len, qty: 1,
-            rollId: cutRollPicked ? cutRollPicked.id : null,
-            rollName: cutRollPicked ? (cutRollPicked.code || `№${cutRollPicked.id}`) : "",
-            usedWidth: cutUsedWidth > 0 && cutUsedWidth < cutFullWidth ? cutUsedWidth : null,
-          }]);
-        }
+        setCart((prev) => [...prev, {
+          key: `MM${m.id}-${prev.length}`, kind: "material-metre",
+          id: m.id, name: m.name,
+          price: Number(cut.matPrice ?? m.price_per_pm) || 0,
+          priceEdited: !!cut.priceEdited,
+          length: len, qty: 1,
+          rollId: cutRollPicked ? cutRollPicked.id : null,
+          rollName: cutRollPicked ? (cutRollPicked.code || `№${cutRollPicked.id}`) : "",
+          usedWidth: cutUsedWidth > 0 && cutUsedWidth < cutFullWidth ? cutUsedWidth : null,
+        }]);
         // Контурная резка по рулону — своей строкой работы, тем же путём, что
         // и рез целого листа: материал уходит в неё только ради ставки, без
         // размеров куска (иначе сервер посчитал бы рулон ещё и по площади).
@@ -1511,9 +1498,8 @@ export default function Checkout() {
       // вверх): иначе касса и чек расходились на сом.
       const area = cutArea;
       const runM = cutRunM;
-      // «Квадратный метр» — материал по площади и всё: работы реза в этом
-      // режиме нет. Так же ведём себя, если услуги резки нет в каталоге.
-      if (cut.mode === "SQM" || !cuttingService) {
+      // Если длина кривой не заполнена (или услуги резки нет) — только материал по площади.
+      if (!cutWorkOn) {
         setCart((prev) => [...prev, {
           key: `MA${m.id}-${prev.length}`, kind: "material-area",
           id: m.id, name: m.name, price: matPrice, priceEdited: !!cut.matPriceEdited,
@@ -1983,16 +1969,8 @@ export default function Checkout() {
   const cutRollLeft = cutRollPicked
     ? Number(cutRollPicked.metres_remaining || 0) - cutRollLen
     : Number(cutRollMat?.metres_remaining || 0) - cutRollLen;
-  // РУЛОН ПО КВ.М ИЗДЕЛИЯ (CALC-10): второй способ, если у рулона задана цена
-  // за кв.м. Клиент платит ширина × длина изделия × цена за кв.м, а со склада
-  // уходит вся ширина рулона × длина — как у метров; лишняя полоса — обрезок.
-  const cutRollAreaOk = cutRoll && Number(cutRollMat.price_per_sqm) > 0;
-  const cutRollByArea = cutRollAreaOk && cut?.rollMode === "SQM";
-  const cutRollSqmRate = cutRollByArea ? Number(cut.sqmPrice ?? cutRollMat.price_per_sqm) || 0 : 0;
-  const cutRollProdArea =
-    cutRollByArea && cutUsedWidth > 0 && cutRollLen > 0 ? areaOf(cut.usedWidth, cut.length) : 0;
-  const cutRollMatTotal = cutRollByArea ? ceilSom(cutRollProdArea * cutRollSqmRate) : cutRollTotal;
-  const cutRollStockArea = cutRoll ? +(cutFullWidth * cutRollLen).toFixed(3) : 0;
+  // Рулонный материал продаётся только в погонных метрах.
+  const cutRollMatTotal = cutRollTotal;
   // Деталей и проходов (2026-10-10): у реза по стороне/кривой и у гравировки
   // 12 одинаковых деталей — одна позиция. Площадь и длина реза считаются на все
   // детали и округляются один раз — как на сервере; проходы умножают ставку.
@@ -2026,9 +2004,11 @@ export default function Checkout() {
   // попадёт: строку резки не из чего собрать. Раньше касса всё равно считала
   // её в окне, а в чек клала один материал: показывала 472, добавляла 427.
   // Считаем работу только тогда, когда она правда будет продана.
+  const cutRunMOne = isMatModal ? runMetersFor(cut) : 0; // на одну деталь
+  const cutRunM = cut?.service ? cutArea : isMatModal ? +(cutRunMOne * cutParts).toFixed(3) : 0;
   const cutWorkOn = cut?.service
     ? true
-    : isMatModal && CUT_MODES.includes(cut.mode) && !!cuttingService;
+    : isMatModal && !cutRoll && !cutPiece && cutRunM > 0 && !!cuttingService;
   // Ставка: у монтажа — своя за кв.м, у реза — ставка станка/материала.
   const cutWorkRate = cut?.engraving
     ? engRate * cutPasses
@@ -2040,11 +2020,6 @@ export default function Checkout() {
     : cutWorkOn
     ? Number(cut?.cutRate || 0)
     : 0;
-  // Длина реза: у кривой — то, что ввёл мастер; у обычного реза — ОДНА сторона
-  // куска, та, что вписана в «Длину». Площадь сюда не подставляется: кв.м и
-  // пог.м разные величины, и работа от такой подстановки выходила втрое дешевле.
-  const cutRunMOne = isMatModal ? runMetersFor(cut) : 0; // на одну деталь
-  const cutRunM = cut?.service ? cutArea : isMatModal ? +(cutRunMOne * cutParts).toFixed(3) : 0;
   const cutWork = cutWorkOn ? cutWorkRate * cutRunM : 0;
   const cutMaterialSum = cutMatSqm * cutArea;
   const cutPieceQty = Number(String(cut?.qty ?? "").replace(",", ".")) || 1;
@@ -2084,15 +2059,11 @@ export default function Checkout() {
   const cutNoService =
     isMatModal &&
     !cuttingService &&
-    (CUT_MODES.includes(cut?.mode) || !!cut?.pieceCut || !!cut?.rollCut);
-  // Длина реза, которую мастер должен ввести САМ и ещё не ввёл. У фигурного
-  // реза длину кривой знает только он, и пустое поле раньше молча уезжало в чек
-  // нулём: материал посчитан, а самая дорогая работа цеха — бесплатно. Пока
-  // длины нет, позицию добавить нельзя; сервер её тоже не примет.
+    ((!cutRoll && !cutPiece && cutRunM > 0) || !!cut?.pieceCut || !!cut?.rollCut);
+  // Длина реза обязательна для резки целого листа (`pieceCut`). У «Кв.м и резка»
+  // пустое поле означает продажу только материала по кв.м без работы реза.
   const cutRunMMissing =
-    !!cuttingService &&
-    ((isMatModal && !cutRoll && !cutPiece && cut.mode === "CURVE" && !(cutRunM > 0)) ||
-      (cutPiece && !!cut.pieceCut && !(cutPieceRunM > 0)));
+    !!cuttingService && cutPiece && !!cut.pieceCut && !(cutPieceRunM > 0);
   // Нулевая ставка/цена БЕЗ правки руками — это пустой каталог, а не скидка:
   // сервер такую строку отклонит, а здесь причина видна до кнопки. Вписанный
   // админом ноль — осознанный подарок, его пропускаем.
@@ -2121,7 +2092,7 @@ export default function Checkout() {
   // резки штучного и у «только резки». Не выбран — дальше не идём.
   const needsMachine =
     !!cut && !cut.service && !cut.waste && !cut.engraving &&
-    (cut.ownCut || (cutRoll ? cutRollWorkOn : CUT_MODES.includes(cut.mode) || !!cut.pieceCut));
+    (cut.ownCut || (cutRoll ? cutRollWorkOn : (!cutPiece && cutRunM > 0) || !!cut.pieceCut));
   const machineMissing = needsMachine && !cuttingServices.some((s) => s.id === Number(cut.cutServiceId));
   let addBlock = null;
   if (cut) {
@@ -2143,9 +2114,7 @@ export default function Checkout() {
       addBlock = "noCutService";
     } else if (cutRoll) {
       if (!(cutRollLen > 0)) addBlock = "needRollLen";
-      else if (cutRollByArea && !(cutUsedWidth > 0)) addBlock = "needSize";
-      else if (cutRollByArea && !(cutRollSqmRate > 0)) addBlock = "needMatPrice";
-      else if (!cutRollByArea && !(cutRollRate > 0)) addBlock = "needRollPrice";
+      else if (!(cutRollRate > 0)) addBlock = "needRollPrice";
       else if (cutRollLeft < 0) addBlock = "rollShort";
       else if (cutUsedWidth > cutFullWidth) addBlock = "rollTooWide";
       else if (cutRollWorkOn && !(cutRollRunM > 0)) addBlock = "needRunM";
@@ -3446,30 +3415,9 @@ export default function Checkout() {
                   )}
                 </div>
               )}
-              {/* Второй способ продажи рулона — по кв.м изделия (CALC-10). Есть,
-                  только когда у рулона задана цена за кв.м; иначе — одни метры,
-                  как раньше. Баннер 1×2 м по 220 сом/кв.м = 440, со склада —
-                  вся ширина рулона × 2 м. */}
-              {cutRollAreaOk && (
-                <>
-                  <div className="tabs" style={{ marginTop: 0 }} role="group" aria-label={t("rollArea.modeLabel")}>
-                    {["METER", "SQM"].map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={(cut.rollMode || "METER") === mode ? "active" : ""}
-                        aria-pressed={(cut.rollMode || "METER") === mode}
-                        onClick={() => setCut({ ...cut, rollMode: mode })}
-                      >
-                        {t(mode === "SQM" ? "rollArea.modeSqm" : "rollArea.modeMetre")}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
               {/* У рулона без цены за метр кнопка «Добавить» молча гасла, и
                   складовщик не понимал почему: цену правит только админ. */}
-              {!cutRollByArea && !(cutRollRate > 0) && (
+              {!(cutRollRate > 0) && (
                 <p style={{ color: "var(--danger-ink)", fontSize: 13, margin: "0 0 8px" }}>
                   {isAdmin ? t("checkout.rollNoPriceAdmin") : t("checkout.rollNoPrice")}
                 </p>
@@ -3484,7 +3432,7 @@ export default function Checkout() {
                     autoFocus
                   />
                 </Field>
-                {isAdmin && !cutRollByArea && (
+                {isAdmin && (
                   <Field className="grow" style={{ margin: 0 }} label={t("checkout.rollRate")}>
                     <input
                       type="number"
@@ -3494,24 +3442,13 @@ export default function Checkout() {
                     />
                   </Field>
                 )}
-                {isAdmin && cutRollByArea && (
-                  <Field className="grow" style={{ margin: 0 }} label={t("rollArea.rate")}>
-                    <input
-                      type="number"
-                      step="any"
-                      value={cut.sqmPrice ?? String(cutRollMat.price_per_sqm ?? "")}
-                      onChange={(e) => setCut({ ...cut, sqmPrice: e.target.value, sqmPriceEdited: true })}
-                    />
-                  </Field>
-                )}
               </div>
-              {/* Ширина изделия. У метров — необязательная: заполнили меньше
-                  рулона — система посчитает, сколько ушло в обрезок; не
-                  заполнили — считаем, что ушло всё. У кв.м изделия — по ней
-                  цена, поэтому обязательна. */}
+              {/* Ширина изделия — необязательная: заполнили меньше рулона —
+                  система посчитает, сколько ушло в обрезок; не заполнили —
+                  считаем, что ушло всё. */}
               <Field
                 style={{ marginTop: 10 }}
-                label={cutRollByArea ? <>{t("rollArea.width")} *</> : t("checkout.usedWidth")}
+                label={t("checkout.usedWidth")}
               >
                 {(a) => (
                   <>
@@ -3520,12 +3457,10 @@ export default function Checkout() {
                   step="any"
                   value={cut.usedWidth ?? ""}
                   onChange={(e) => setCut({ ...cut, usedWidth: e.target.value })}
-                  placeholder={cutRollByArea ? "" : String(cutFullWidth)}
+                  placeholder={String(cutFullWidth)}
                 />
                   <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
-                  {cutRollByArea
-                    ? t("rollArea.widthHint", { width: cutFullWidth })
-                    : t("checkout.usedWidthHint", { width: cutFullWidth })}
+                  {t("checkout.usedWidthHint", { width: cutFullWidth })}
                 </p>
                   </>
                 )}
@@ -3662,6 +3597,12 @@ export default function Checkout() {
                   <input type="number" step="any" value={cut.length} onChange={(e) => setCut({ ...cut, length: e.target.value })} />
                 </Field>
               </div>
+              {cutArea > 0 && (
+                <p className="muted" style={{ fontSize: 13, margin: "-6px 0 10px" }}>
+                  {t("supply.area")}: <strong>{cutArea} {t("unit.SQM")}</strong>
+                  {cutParts > 1 ? ` (${cut.width} × ${cut.length} × ${cutParts})` : ""}
+                </p>
+              )}
               {/* «Деталей, шт»: 12 одинаковых деталей — одна позиция, а не двенадцать.
                   Площадь и длина реза умножаются на число деталей. */}
               {isMatModal && CUT_MODES.includes(cut.mode) && (
@@ -3674,26 +3615,19 @@ export default function Checkout() {
                   />
                 </Field>
               )}
-              {/* Длина кривой — только у фигурного реза. У обычного её вводить
-                  не нужно: в рез идёт одна сторона куска, и система берёт её
-                  сама из «Длины». */}
+              {/* Длина кривой — необязательна: пусто — продаём только материал по кв.м. */}
               {isMatModal && cut.mode === "CURVE" && (
                 <div className="field">
-                  <label>{t("checkout.runningMeters")} *</label>
+                  <label>{t("checkout.runningMeters")}</label>
                   <input
                     type="number"
                     step="any"
                     value={cut.running_meters}
                     onChange={(e) => setCut({ ...cut, running_meters: e.target.value })}
                   />
-                  {/* Пустое поле — не «работа бесплатно», а незаполненная
-                      обязательная величина: об этом говорим красным и держим
-                      кнопку «Добавить» закрытой. */}
-                  {cutRunMMissing && (
-                    <p style={{ color: "var(--danger-ink)", fontSize: 12, margin: "4px 0 0" }}>
-                      {t("checkout.runMetersRequired")}
-                    </p>
-                  )}
+                  <p className="muted" style={{ fontSize: 12, margin: "4px 0 0" }}>
+                    {t("checkout.curveOptionalHint")}
+                  </p>
                 </div>
               )}
               {/* Откуда ставка работы: матрица или коэффициент толщины. */}
@@ -3734,24 +3668,8 @@ export default function Checkout() {
             <div className="card" style={{ background: "var(--canvas)", padding: 12 }}>
               <div className="crow">
                 <span className="k">{t("checkout.rateMaterial")}</span>
-                {cutRollByArea ? (
-                  <span>
-                    {cutUsedWidth > 0 ? cutUsedWidth : "—"} × {cutRollLen} = {cutRollProdArea} {t("unit.SQM")}
-                    {" × "}{cutRollSqmRate} = {cutRollMatTotal}
-                  </span>
-                ) : (
-                  <span>{cutRollRate} × {cutRollLen} = {cutRollTotal}</span>
-                )}
+                <span>{cutRollRate} × {cutRollLen} = {cutRollTotal}</span>
               </div>
-              {/* Сколько уйдёт со склада: у кв.м изделия это не его площадь, а
-                  вся ширина рулона × длина. */}
-              {cutRollByArea && (
-                <div className="crow">
-                  <span className="muted" style={{ fontSize: 12 }}>
-                    {t("rollArea.stockOut", { width: cutFullWidth, len: cutRollLen, area: cutRollStockArea })}
-                  </span>
-                </div>
-              )}
               {/* Работа реза — отдельной строкой, как она уйдёт и в чек. */}
               {cutRollWorkOn && (
                 <div className="crow">
